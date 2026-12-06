@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <string>
 #include <iostream>
 
@@ -105,6 +106,14 @@ class Hdf5BackTests : public ::testing::Test {
 //
 // Actual unit tests
 //
+
+// HDF5 preserves wide signed integers and exposes their stored type.
+TEST_F(Hdf5BackTests, Int64RoundTrip) {
+  constexpr int64_t kPositive = 4'000'000'000;
+  constexpr int64_t kNegative = -kPositive;
+  TestBasic("Int64Values", kPositive, kNegative);
+  EXPECT_EQ(cyclus::INT64, db->ColumnTypes("Int64Values").at("vals"));
+}
 
 TEST_F(Hdf5BackTests, ShapeSegfault) {
   // this test should not segfault

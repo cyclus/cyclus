@@ -1,5 +1,6 @@
 #include "sqlite_back.h"
 
+#include <cstdint>
 #include <iomanip>
 #include <sstream>
 #include <locale>
@@ -272,6 +273,10 @@ void SqliteBack::Bind(boost::spirit::hold_any v, DbTypes type,
       stmt->BindInt(index, v.cast<int>());
       break;
     }
+    case INT64: {
+      stmt->BindInt64(index, v.cast<int64_t>());
+      break;
+    }
     case BOOL: {
       stmt->BindInt(index, v.cast<bool>());
       break;
@@ -394,6 +399,10 @@ boost::spirit::hold_any SqliteBack::ColAsVal(SqlStatement::Ptr stmt,
       v = stmt->GetInt(col);
       break;
     }
+    case INT64: {
+      v = stmt->GetInt64(col);
+      break;
+    }
     case BOOL: {
       v = static_cast<bool>(stmt->GetInt(col));
       break;
@@ -497,7 +506,8 @@ boost::spirit::hold_any SqliteBack::ColAsVal(SqlStatement::Ptr stmt,
 
 std::string SqliteBack::SqlType(boost::spirit::hold_any v) {
   switch (Type(v)) {
-    case INT:  // fallthrough
+    case INT:
+    case INT64:
     case BOOL:
       return "INTEGER";
     case DOUBLE:  // fallthrough
@@ -523,6 +533,7 @@ static std::map<const std::type_info*, DbTypes, compare> type_map;
 DbTypes SqliteBack::Type(boost::spirit::hold_any v) {
   if (type_map.size() == 0) {
     type_map[&typeid(int)] = INT;
+    type_map[&typeid(int64_t)] = INT64;
     type_map[&typeid(double)] = DOUBLE;
     type_map[&typeid(float)] = FLOAT;
     type_map[&typeid(bool)] = BOOL;

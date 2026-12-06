@@ -1,6 +1,7 @@
 #ifndef CYCLUS_SRC_INFILE_TREE_H_
 #define CYCLUS_SRC_INFILE_TREE_H_
 
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <set>
@@ -106,6 +107,15 @@ template <> inline int Query(InfileTree* tree, std::string query, int index) {
   std::string s = tree->GetString(query, index);
   boost::trim(s);
   return boost::lexical_cast<int>(s.c_str());
+}
+
+/// Reads an XML value as a signed 64-bit integer, trimming whitespace.
+/// @throws boost::bad_lexical_cast if the trimmed value is invalid or overflows.
+template <>
+inline int64_t Query(InfileTree* tree, std::string query, int index) {
+  std::string s = tree->GetString(query, index);
+  boost::trim(s);
+  return boost::lexical_cast<int64_t>(s.c_str());
 }
 
 template <> inline float Query(InfileTree* tree, std::string query, int index) {

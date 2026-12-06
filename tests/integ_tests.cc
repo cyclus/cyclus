@@ -3,6 +3,8 @@
 #include <omp.h>
 #endif // CYCLUS_IS_PARALLEL
 #include <cmath>
+#include <cstdint>
+#include <limits>
 
 #include <gtest/gtest.h>
 #include <boost/shared_ptr.hpp>
@@ -65,6 +67,22 @@ void RunSim(std::string infile, SqliteBack* back) {
   si.timer()->RunSim();
   r.Flush();
   PyStop();
+}
+
+// Generated methods carry the XML input and default through the last snapshot.
+TEST(Int64StateTests, XmlToSnapshot) {
+  constexpr int64_t kEpochSeconds = 4'000'000'000;
+  constexpr int kFinalSimTime = 1;
+  SqliteBack back(":memory:");
+  RunSim("int64_state.xml", &back);
+
+  AgentSpec spec("tests:TestInt64Facility:TestInt64Facility");
+  std::vector<Cond> at_end = {Cond("SimTime", "==", kFinalSimTime)};
+  QueryResult qr = back.Query("AgentState" + spec.Sanitize() + "Info", &at_end);
+  ASSERT_EQ(1, qr.rows.size());
+  EXPECT_EQ(kEpochSeconds, qr.GetVal<int64_t>("epoch_seconds"));
+  EXPECT_EQ(std::numeric_limits<int64_t>::min(),
+            qr.GetVal<int64_t>("default_epoch_seconds"));
 }
 
 class IntegTestsFixture : public ::testing::TestWithParam<int> {

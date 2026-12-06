@@ -1,3 +1,5 @@
+#include <cstdint>
+
 #include "boost/lexical_cast.hpp"
 #include <boost/uuid/uuid_io.hpp>
 #include <gtest/gtest.h>
@@ -50,6 +52,25 @@ TEST_F(SqliteBackTests, Locale_HU) {
   r.Close();
   cyclus::QueryResult qr = b->Query("nukleáris", NULL);
   EXPECT_NO_THROW(f = qr.GetVal<Foo>("jó"));
+}
+
+// SQLite stores wide signed integers and binds them in query conditions.
+TEST_F(SqliteBackTests, Int64RoundTrip) {
+  constexpr int64_t kPositive = 4'000'000'000;
+  constexpr int64_t kNegative = -kPositive;
+  r.NewDatum("Int64Values")
+      ->AddVal("Positive", kPositive)
+      ->AddVal("Negative", kNegative)
+      ->Record();
+  r.Flush();
+
+  std::vector<cyclus::Cond> conds = {
+      cyclus::Cond("Positive", "==", kPositive)};
+  cyclus::QueryResult qr = b->Query("Int64Values", &conds);
+  ASSERT_EQ(1, qr.rows.size());
+  EXPECT_EQ(kPositive, qr.GetVal<int64_t>("Positive"));
+  EXPECT_EQ(kNegative, qr.GetVal<int64_t>("Negative"));
+  EXPECT_EQ(cyclus::INT64, b->ColumnTypes("Int64Values").at("Positive"));
 }
 
 TEST_F(SqliteBackTests, Locale_AR) {

@@ -95,8 +95,8 @@ RE_STATEMENT = re.compile(
 
 CYCNS = 'cyclus'
 
-PRIMITIVES = {'bool', 'int', 'float', 'double', 'std::string', 'cyclus::Blob',
-              'boost::uuids::uuid', }
+PRIMITIVES = {'bool', 'int', 'int64_t', 'float', 'double', 'std::string',
+              'cyclus::Blob', 'boost::uuids::uuid', }
 
 BUFFERS = {'{0}::toolkit::ResBuf'.format(CYCNS),
            ('{0}::toolkit::ResBuf'.format(CYCNS), CYCNS + '::Resource'),
@@ -1180,6 +1180,7 @@ class InfileToDbFilter(CodeGeneratorFilter):
         self.readers = {
             'bool': self.read_primitive,
             'int': self.read_primitive,
+            'int64_t': self.read_primitive,
             'float': self.read_primitive,
             'double': self.read_primitive,
             'std::string': self.read_primitive,
@@ -1194,6 +1195,7 @@ class InfileToDbFilter(CodeGeneratorFilter):
         self._vals = {
             'bool': self._val_bool,
             'int': self._val_int,
+            'int64_t': self._val_int64,
             'float': self._val_floating,
             'double': self._val_floating,
             'std::string': self._val_string,
@@ -1243,6 +1245,12 @@ class InfileToDbFilter(CodeGeneratorFilter):
         else:
             v = ind + 'int {0} = {1};\n'.format(name, val)
         return v
+
+    def _val_int64(self, t, val=0, name='int64var', uitype=None, ind=''):
+        # The magnitude of INT64_MIN cannot be written as a signed C++ literal.
+        # Use its nearest representable literal and subtract one.
+        literal = '({0} - 1)'.format(val + 1) if val == -(1 << 63) else val
+        return ind + 'int64_t {0} = {1};\n'.format(name, literal)
 
     def _val_floating(self, t, val=0.0, name='floatvar', uitype=None, ind=''):
         return ind + 'double {0} = {1};\n'.format(name, val)
@@ -1682,6 +1690,7 @@ class SchemaFilter(CodeGeneratorFilter):
         'bool': 'boolean',
         'std::string': 'string',
         'int': 'int',
+        'int64_t': 'long',
         'float': 'float',
         'double': 'double',
         'cyclus::Blob': 'string',

@@ -1,6 +1,7 @@
 #ifndef CYCLUS_SRC_SQLITE_DB_H_
 #define CYCLUS_SRC_SQLITE_DB_H_
 
+#include <cstdint>
 #include <vector>
 #include <string>
 #include <boost/shared_ptr.hpp>
@@ -41,6 +42,9 @@ class SqlStatement {
   /// Returns an int value for the specified column of the current query row.
   int GetInt(int col);
 
+  /// Returns a signed 64-bit integer from the current row (zero-based column).
+  int64_t GetInt64(int col);
+
   /// Returns a double value for the specified column of the current query row.
   double GetDouble(int col);
 
@@ -50,6 +54,10 @@ class SqlStatement {
 
   /// Binds the templated sql parameter at index i to val.
   void BindInt(int i, int val);
+
+  /// Binds a signed 64-bit integer to the parameter at one-based index i.
+  /// @throws IOError if SQLite rejects the binding.
+  void BindInt64(int i, int64_t val);
 
   /// Binds the templated sql parameter at index i to val.
   void BindDouble(int i, double val);

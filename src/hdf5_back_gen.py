@@ -703,8 +703,8 @@ def vl_string_body(t, depth=0, prefix="", base_offset="buf+offset",
                                targs=[Raw(code=t.cpp), Raw(code=t.db)])))])
     return tree
 
-def uuid_body(t, depth=0, prefix="", base_offset="buf+offset"):
-    """HDF5 Query: Represents the body for the boost::uuid primitive."""
+def copy_bytes_body(t, depth=0, prefix="", base_offset="buf+offset"):
+    """HDF5 Query: Copy a primitive whose packed offset may be unaligned."""
     x = get_variable("x", depth=depth, prefix=prefix)
     total_size = get_variable("total_size", depth=depth, prefix=prefix)
 
@@ -996,10 +996,11 @@ def list_body(t, depth=0, prefix="", base_offset="buf+offset"):
     return node
 
 BODIES = {"INT": reinterpret_cast_body,
+          "INT64": copy_bytes_body,
           "DOUBLE": reinterpret_cast_body,
           "FLOAT": reinterpret_cast_body,
           "BOOL": reinterpret_cast_body,
-          "UUID": uuid_body,
+          "UUID": copy_bytes_body,
           "STRING": string_body,
           "VL_STRING": vl_body,
           "BLOB": vl_body,
@@ -1289,6 +1290,7 @@ def get_variation_body(t):
     return body
 
 HDF5_PRIMITIVES = {"INT": "H5T_NATIVE_INT",
+                   "INT64": "H5T_NATIVE_INT64",
                    "DOUBLE": "H5T_NATIVE_DOUBLE",
                    "FLOAT": "H5T_NATIVE_FLOAT",
                    "BOOL": "H5T_NATIVE_CHAR",
@@ -1297,6 +1299,7 @@ HDF5_PRIMITIVES = {"INT": "H5T_NATIVE_INT",
                    "UUID": "uuid_type_"}
 
 PRIMITIVE_SIZES = {"INT": "sizeof(int)",
+                   "INT64": "sizeof(int64_t)",
                    "DOUBLE": "sizeof(double)",
                    "FLOAT": "sizeof(float)",
                    "BOOL": "sizeof(char)",
