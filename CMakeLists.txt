@@ -296,7 +296,14 @@ IF(NOT CYCLUS_DOC_ONLY)
     # Include the CMake script UseCython.cmake.  This defines add_cython_module().
     # Instruction for use can be found at the top of cmake/UseCython.cmake.
 
-    FIND_PACKAGE(Cython)
+    option(CYCLUS_DES_DEMO_PYTHON "Build the Cyclus Python bindings" ON)
+    if(CYCLUS_DES_DEMO_PYTHON)
+        FIND_PACKAGE(Cython)
+    else()
+        # DES-DEMO DISCONNECTED: Skip Cython and the Python bindings when disabled.
+        # Full implementation: Re-enable and update the bindings for the event API.
+        set(Cython_FOUND FALSE)
+    endif()
     message("-- Found Cython: ${Cython_FOUND}")
     if(Cython_FOUND)
         message(STATUS "Cython Version: ${CYTHON_VERSION}")
