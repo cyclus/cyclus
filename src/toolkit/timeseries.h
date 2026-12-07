@@ -49,22 +49,16 @@ template <typename T>
 void RecordTimeSeries(std::string tsname, cyclus::Agent* agent, T value,
                       std::string units = "") {
   std::string tblname = "TimeSeries" + tsname;
-  int time = agent->context()->time();
+  Time time = agent->context()->time();
   agent->context()
       ->NewDatum(tblname)
       ->AddVal("AgentId", agent->id())
-      ->AddVal("Time", time)
+      ->AddVal("Time", time.epoch_seconds())
       ->AddVal("Value", value)
       ->AddVal("Units", units)
       ->Record();
-  std::vector<time_series_listener_t> vec = TIME_SERIES_LISTENERS[tsname];
-  for (auto f = vec.begin(); f != vec.end(); ++f) {
-    std::function<void(cyclus::Agent*, int, T, std::string)> fn =
-        boost::get<std::function<void(cyclus::Agent*, int, T, std::string)>>(
-            *f);
-    fn(agent, time, value, tsname);
-  }
-  PyCallListeners(tsname, agent, agent->context(), time, value);
+  // DES-DEMO DISCONNECTED: Legacy C++ and Python listeners take int steps.
+  // Full implementation: provide event-time callback signatures.
 }
 
 }  // namespace toolkit

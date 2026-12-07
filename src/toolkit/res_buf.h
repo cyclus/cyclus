@@ -377,8 +377,8 @@ template <class T> class ResBuf {
 
   /// Decays all the materials in a resource buffer
   /// @param curr_time time to calculate decay inventory
-  ///        (default: -1 uses the current time of the context)
-  void Decay(int curr_time = -1) {
+  ///        (default: use the owning context's current instant)
+  void Decay(Time curr_time = Time::Unset()) {
     for (auto rs : rs_) {
       rs->Decay(curr_time);
     }

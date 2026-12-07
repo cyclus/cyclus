@@ -79,7 +79,11 @@ const CompMap& Composition::mass() {
 }
 
 Composition::Ptr Composition::Decay(int delta, uint64_t secs_per_timestep) {
-  int tot_decay = prev_decay_ + delta;
+  return Decay(Duration::Seconds(secs_per_timestep) * delta);
+}
+
+Composition::Ptr Composition::Decay(Duration elapsed) {
+  int64_t tot_decay = prev_decay_ + elapsed.seconds();
   Chain::iterator cached = decay_line_->find(tot_decay);
   if (cached != decay_line_->end()) {
     Composition::Ptr result = cached->second.lock();
@@ -93,7 +97,7 @@ Composition::Ptr Composition::Decay(int delta, uint64_t secs_per_timestep) {
   // It will automagically appear in the decay chain for all other compositions
   // that are a part of this decay chain because decay_line_ is a pointer that
   // all compositions in the chain share.
-  Composition::Ptr decayed = NewDecay(delta, secs_per_timestep);
+  Composition::Ptr decayed = NewDecay(elapsed);
   (*decay_line_)[tot_decay] = decayed;
   return decayed;
 }
@@ -149,7 +153,7 @@ Composition::Composition() : prev_decay_(0), recorded_(false) {
   decay_line_ = ChainPtr(new Chain());
 }
 
-Composition::Composition(int prev_decay, ChainPtr decay_line)
+Composition::Composition(int64_t prev_decay, ChainPtr decay_line)
     : recorded_(false), prev_decay_(prev_decay), decay_line_(decay_line) {
   id_ = next_id_;
   next_id_++;
@@ -165,8 +169,8 @@ std::string Composition::ToString(CompMap v) {
   return comp;
 }
 
-Composition::Ptr Composition::NewDecay(int delta, uint64_t secs_per_timestep) {
-  int tot_decay = prev_decay_ + delta;
+Composition::Ptr Composition::NewDecay(Duration elapsed) {
+  int64_t tot_decay = prev_decay_ + elapsed.seconds();
   atom();  // force evaluation of atom-composition if not calculated already
 
   // the new composition is a part of this decay chain and so is created with a
@@ -189,7 +193,7 @@ Composition::Ptr Composition::NewDecay(int delta, uint64_t secs_per_timestep) {
   }
 
   // get decay matrix
-  double t = static_cast<double>(secs_per_timestep) * delta;
+  double t = static_cast<double>(elapsed.seconds());
   std::vector<double> decay_matrix(pyne_cram_transmute_info.nnz);
   for (i = 0; i < pyne_cram_transmute_info.nnz; ++i) {
     decay_matrix[i] = -pyne_cram_transmute_info.decay_matrix[i] * t;

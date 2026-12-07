@@ -1,5 +1,5 @@
 // Defines the alarm clock and mailbox shared by the demo's agents and
-// policies. A small scheduler interface lets tests run before the Timer swap.
+// policies. Tests can substitute a scheduler to inspect queued work.
 
 #ifndef CYCLUS_SRC_EVENT_TARGET_H_
 #define CYCLUS_SRC_EVENT_TARGET_H_
@@ -22,8 +22,7 @@ class Context;
 class EventScheduler {
  public:
   virtual ~EventScheduler() = default;
-  /// Returns the current simulation instant. The name follows Timer::time()
-  /// and Context::time(). The event kernel will expose this instant as Time.
+  /// Returns the current instant on the simulation clock.
   virtual Time time() const = 0;
   /// Queues an alarm for its owner after a nonnegative delay in seconds.
   /// An absolute deadline can be expressed as a delay of deadline - time().
@@ -64,7 +63,7 @@ class EventTarget {
 
  protected:
   /// Returns the scheduler for this simulation.
-  virtual EventScheduler& event_scheduler() const = 0;
+  virtual EventScheduler& event_scheduler() const;
   /// Returns the simulation context of the owning agent.
   Context* event_context() const;
 

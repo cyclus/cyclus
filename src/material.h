@@ -145,13 +145,11 @@ class Material : public Resource {
   /// The optional control decay_eps sets the fractional threshold (default
   /// 1e-4). Below-threshold decay is not accumulated or guaranteed.
   /// @param curr_time current time to use for the decay calculation
-  ///        (default: -1 forces the decay to the context's current time)
-  virtual void Decay(int curr_time = -1);
+  ///        (default: Unset requests the decay to the context's current time)
+  virtual void Decay(Time curr_time = Time::Unset());
 
-  /// Returns the last time step on which a decay calculation was performed
-  /// for the material.  This is not necessarily synonymous with the last time
-  /// step the material's Decay function was called.
-  int prev_decay_time() { return prev_decay_time_; }
+  /// Returns the instant used in the most recent decay calculation.
+  Time prev_decay_time() const { return prev_decay_time_; }
 
   /// Returns a double with the decay heat of the material in units of
   /// W/kg.
@@ -182,7 +180,7 @@ class Material : public Resource {
   Context* ctx_;
   double qty_;
   Composition::Ptr comp_;
-  int prev_decay_time_;
+  Time prev_decay_time_;
   ResTracker tracker_;
   std::string package_name_;
 };

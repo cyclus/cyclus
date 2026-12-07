@@ -45,7 +45,7 @@ class ExchangeSolver;
 class Recorder;
 class Trader;
 class Timer;
-class TimeListener;
+class EventScheduler;
 class SimInit;
 class DynamicModule;
 class RandomNumberGenerator;
@@ -82,7 +82,7 @@ class SimInfo {
   /// @param parent_type a string indicating the type of the parent simulation
   /// @param handle is this simulation's unique simulation handle
   /// @return a SimInfo instance
-  SimInfo(int dur, boost::uuids::uuid parent_sim, int branch_time,
+  SimInfo(int dur, boost::uuids::uuid parent_sim, Time branch_time,
           std::string parent_type, std::string handle = "");
 
   /// user-defined label associated with a particular simulation
@@ -110,8 +110,8 @@ class SimInfo {
   /// simulation to its parent simulation.
   std::string parent_type;
 
-  /// timestep at which simulation branching occurs if any
-  int branch_time;
+  /// Instant of branching, or Unset for a fresh simulation.
+  Time branch_time;
 
   /// Duration in seconds of a single time step in the simulation.
   uint64_t dt;
@@ -228,15 +228,11 @@ class Context {
   /// @warning this method should generally NOT be used by agents.
   void DelAgent(Agent* m);
 
-  /// Schedules the named prototype to be built for the specified parent at
-  /// timestep t. The default t=-1 results in the build being scheduled for the
-  /// next build phase (i.e. the start of the next timestep).
-  void SchedBuild(Agent* parent, std::string proto_name, int t = -1);
+  /// Queues construction. An omitted time means the current instant.
+  void SchedBuild(Agent* parent, std::string prototype, Time t = Time::Unset());
 
-  /// Schedules the given Agent to be decommissioned at the specified timestep
-  /// t. The default t=-1 results in the decommission being scheduled for the
-  /// next decommission phase (i.e. the end of the current timestep).
-  void SchedDecom(Agent* m, int time = -1);
+  /// Queues decommissioning. An omitted time means the current instant.
+  void SchedDecom(Agent* agent, Time t = Time::Unset());
 
   /// Adds a composition recipe to a simulation-wide accessible list.
   /// Agents should NOT add their own recipes.
@@ -248,23 +244,30 @@ class Context {
   /// during the simulation.
   Composition::Ptr GetRecipe(std::string name);
 
-  /// Registers an agent to receive tick/tock notifications every timestep.
-  /// Agents should register from their Deploy method.
-  void RegisterTimeListener(TimeListener* tl);
-
-  /// Removes an agent from receiving tick/tock notifications.
-  /// Agents should unregister from their Decommission method.
-  void UnregisterTimeListener(TimeListener* tl);
+  // DES-DEMO DISCONNECTED: Context no longer registers timestep listeners.
+  // Full implementation: register event targets and observers on entry.
 
   /// Initializes the simulation time parameters. Should only be called once -
   /// NOT idempotent.
   void InitSim(SimInfo si);
 
-  /// Returns the current simulation timestep.
-  virtual int time();
-
-  /// Returns a time shift between the simulation start time and another time stamp
-  int CalcTimeDiff(int year, int month);
+  /// Returns the current instant in the simulation.
+  virtual Time time();
+  /// Returns the first instant available to initial agents.
+  Time start_time() const;
+  /// Returns the configured inclusive simulation horizon.
+  Time end_time() const;
+  /// Returns the live agent with this id, or nullptr after it has left.
+  Agent* GetAgent(AgentId id) const;
+  /// Advertises an address once per directory key. A seller uses its
+  /// commodity (e.g. "bread"). A carrier uses "carrier:" plus its prototype.
+  void RegisterSupplier(const std::string& directory_key, const Address& who);
+  /// Returns matching supplier addresses in (agent id, port) order.
+  std::vector<Address> SuppliersOf(const std::string& directory_key) const;
+  /// Allocates an id shared by the messages in one conversation.
+  ConversationId NextConversationId();
+  /// Provides the alarm clock and mailbox for targets in this context.
+  EventScheduler& event_scheduler() const;
 
   /// Adds a package type to a simulation-wide accessible list.
   /// Agents should NOT add their own packages.
@@ -329,11 +332,10 @@ class Context {
   /// See Recorder::NewDatum documentation.
   Datum* NewDatum(std::string title);
 
-  /// Schedules a snapshot of simulation state to output database to occur at
-  /// the beginning of the next timestep.
+  /// Queues a snapshot after agent work at the current instant.
   void Snapshot();
 
-  /// Schedules the simulation to be terminated at the end of this timestep.
+  /// Requests an early stop after the current event.
   void KillSim();
 
   /// @return the next transaction id
@@ -353,9 +355,6 @@ class Context {
     solver_->sim_ctx(this);
   }
 
-  /// Returns whether the timer is in quiet mode
-  bool TimerIsQuiet() const;
-
   /// @return the number of agents of a given prototype currently in the
   /// simulation
   inline int n_prototypes(std::string type) { return n_prototypes_[type]; }
@@ -369,16 +368,13 @@ class Context {
 
  private:
   /// Registers an agent as a participant in the simulation.
-  inline void RegisterAgent(Agent* a) {
-    n_prototypes_[a->prototype()]++;
-    n_specs_[a->spec()]++;
-  }
+  void RegisterAgent(Agent* agent);
+  /// Removes the agent, all its supplier addresses, and pending alarms.
+  void UnregisterAgent(Agent* agent);
 
-  /// Unregisters an agent as a participant in the simulation.
-  inline void UnregisterAgent(Agent* a) {
-    n_prototypes_[a->prototype()]--;
-    n_specs_[a->spec()]--;
-  }
+  std::map<AgentId, Agent*> active_agents_;
+  std::map<std::string, std::set<Address>> suppliers_;
+  ConversationId conversation_id_ = 0;
 
   /// contains archetype specs of all agents for which version have already
   /// been recorded in the db

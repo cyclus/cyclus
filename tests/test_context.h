@@ -19,14 +19,13 @@ namespace cyclus {
 class FakeContext: public Context {
  public:
   FakeContext(cyclus::Timer* ti, cyclus::Recorder* rec)
-      : cyclus::Context(ti, rec),
-        t_(0) {}
+      : cyclus::Context(ti, rec) {}
 
-  virtual int time() { return t_; }
-  virtual void time(int t) { t_ = t; }
+  Time time() override { return now_; }
+  void time(Time t) { now_ = t; }
 
  private:
-  int t_;
+  Time now_ = Time::FromEpochSeconds(0);
 };
 
 class TestContext {

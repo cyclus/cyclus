@@ -50,7 +50,7 @@ void Material::Record(Context* ctx) const {
   // every time the resource changes - state_id by itself is already unique.
   ctx_->NewDatum("MaterialInfo")
       ->AddVal("ResourceId", state_id())
-      ->AddVal("PrevDecayTime", prev_decay_time_)
+      ->AddVal("PrevDecayTime", prev_decay_time_.epoch_seconds())
       ->Record();
 
   comp_->Record(ctx);
@@ -123,7 +123,7 @@ void Material::Absorb(Material::Ptr mat) {
     // NOTE: Absorb will only Decay materials like this if the decay mode is
     // set to lazy. If more decay modes are introduced in the future which 
     // want Absorb to decay, this will need to be changed
-    int common_decay_time = ctx_->time();
+    Time common_decay_time = ctx_->time();
 
     mat->Decay(common_decay_time);
     Decay(common_decay_time);
@@ -215,27 +215,27 @@ void Material::ChangePackage(std::string new_package_name) {
   tracker_.Package();
 }
 
-void Material::Decay(int curr_time) {
+void Material::Decay(Time curr_time) {
   if (ctx_ != NULL && ctx_->sim_info().decay == "never") {
     return;
-  } else if (curr_time < 0 && ctx_ == NULL) {
+  } else if (!curr_time.is_set() && ctx_ == NULL) {
     throw ValueError("decay cannot use default time with NULL context");
   }
 
-  if (curr_time < 0) {
+  if (!curr_time.is_set()) {
     curr_time = ctx_->time();
   }
 
 
-  int dt = curr_time - prev_decay_time_;
+  Duration elapsed = curr_time - prev_decay_time_;
 
   // If we're already up-to-date we can skip all the expensive stuff.
-  if (dt == 0) {
+  if (elapsed == Duration()) {
     return;
   }
   
   // Block decay backwards and past sim time for materials in a context
-  if (ctx_ && (dt < 0 || curr_time > ctx_->time())) {
+  if (ctx_ && (elapsed < Duration() || curr_time > ctx_->time())) {
     std::string msg = "Materials in a context cannot decay backwards or "
                       "past the current simulation time!";
     throw cyclus::Error(msg);
@@ -247,10 +247,8 @@ void Material::Decay(int curr_time) {
   // just do the decay rather than check all the decay constants.
   bool decay = c.size() > 100;
 
-  uint64_t secs_per_timestep = kDefaultTimeStepDur;
-  if (ctx_ != NULL) {
-    secs_per_timestep = ctx_->sim_info().dt;
-  }
+  // DES-DEMO DISCONNECTED: Decay no longer multiplies clock ticks by dt.
+  // Full implementation: validate decay modes against event-time workloads.
   const double eps_decay = (ctx_ == NULL) ? kDefaultDecayEps :
                                            ctx_->sim_info().decay_eps;
 
@@ -261,10 +259,7 @@ void Material::Decay(int curr_time) {
     CompMap::const_reverse_iterator it;
     for (it = c.rbegin(); it != c.rend(); ++it) {
       int nuc = it->first;
-      double lambda_timesteps =
-          pyne::decay_const(nuc) * static_cast<double>(secs_per_timestep);
-      double change = -std::expm1(
-          -lambda_timesteps * static_cast<double>(dt));
+      double change = -std::expm1(-pyne::decay_const(nuc) * elapsed.seconds());
       if (change >= eps_decay) {
         decay = true;
         break;
@@ -280,7 +275,7 @@ void Material::Decay(int curr_time) {
   // Need to set prev_decay_time before Transmute.
   prev_decay_time_ = curr_time; 
   
-  Composition::Ptr decayed = comp_->Decay(dt, secs_per_timestep);
+  Composition::Ptr decayed = comp_->Decay(elapsed);
   Transmute(decayed);
 }
 
@@ -305,7 +300,7 @@ Composition::Ptr Material::comp() const {
 
 Composition::Ptr Material::comp() {
   if (ctx_ != NULL && ctx_->sim_info().decay == "lazy") {
-    Decay(-1);
+    Decay();
   }
   return comp_;
 }
@@ -316,7 +311,7 @@ Material::Material(Context* ctx, double quantity, Composition::Ptr c,
       comp_(c),
       tracker_(ctx, this),
       ctx_(ctx),
-      prev_decay_time_(0),
+      prev_decay_time_(Time::FromEpochSeconds(0)),
       package_name_(package_name) {
   this->unit_value(unit_value);
   if (ctx != NULL) {

@@ -48,7 +48,7 @@ ProgSolver::~ProgSolver() {}
 
 void ProgSolver::WriteMPS() {
   std::stringstream ss;
-  ss << "exchng_" << sim_ctx_->time();
+  ss << "exchng_" << sim_ctx_->time().epoch_seconds();
   iface_->writeMps(ss.str().c_str());
 }
 
@@ -67,22 +67,22 @@ double ProgSolver::SolveGraph() {
     xlator.ToProg();
     if (mps_) WriteMPS();
 
-    // set noise level - respect quiet mode from timer if available
-    bool actually_verbose = verbose_ && !sim_ctx_->TimerIsQuiet();
+    // DES-DEMO DISCONNECTED: Standalone solves use their own verbosity.
+    // Full implementation: connect solver reporting to an event observer.
     CoinMessageHandler h;
     h.setLogLevel(0);
-    if (actually_verbose) {
+    if (verbose_) {
       Report(iface_);
       h.setLogLevel(4);
     }
     iface_->passInMessageHandler(&h);
-    if (actually_verbose) {
+    if (verbose_) {
       std::cout << "Solving problem, message handler has log level of "
                 << iface_->messageHandler()->logLevel() << "\n";
     }
 
     // solve and back translate
-    SolveProg(iface_, greedy_obj, actually_verbose);
+    SolveProg(iface_, greedy_obj, verbose_);
 
     xlator.FromProg();
   } catch (...) {

@@ -44,6 +44,8 @@ class EventQueue {
   std::optional<EventKey> PeekKey();
   /// Cancels a pending event. Unknown and completed ids have no effect.
   void Cancel(Seq seq);
+  /// Returns the sequence to save with the simulation counters.
+  Seq next_seq() const { return next_seq_; }
   /// Returns cumulative counters, including peaks observed before compaction.
   const EventQueueStats& stats() const { return stats_; }
 

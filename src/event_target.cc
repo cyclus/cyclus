@@ -4,6 +4,7 @@
 #include "event_target.h"
 
 #include "agent.h"
+#include "context.h"
 #include "logger.h"
 
 namespace cyclus {
@@ -14,6 +15,10 @@ Address EventTarget::address() const {
 
 Context* EventTarget::event_context() const {
   return event_owner()->context();
+}
+
+EventScheduler& EventTarget::event_scheduler() const {
+  return event_context()->event_scheduler();
 }
 
 void EventTarget::CancelAlarm(AlarmId id) {

@@ -1,9 +1,7 @@
 #include "sim_init.h"
 
-#include "greedy_preconditioner.h"
-#include "greedy_solver.h"
+#include "timer.h"
 #include "platform.h"
-#include "prog_solver.h"
 #include "region.h"
 
 namespace cyclus {
@@ -14,111 +12,48 @@ class Dummy : public Region {
   Dummy* Clone() { return NULL; }
 };
 
-SimInit::SimInit() : rec_(NULL), ctx_(NULL) {}
-
-SimInit::~SimInit() {
-  if (ctx_ != NULL) {
-    delete ctx_;
-  }
-}
-
 void SimInit::Init(Recorder* r, QueryableBackend* b) {
-  Recorder tmprec;
-  rec_ = &tmprec;  // use dummy recorder to avoid re-recording
-  InitBase(b, r->sim_id(), 0);
-  ctx_->rec_ = r;  // switch back before running sim
+  // DES-DEMO DISCONNECTED: Snapshot reconstruction cannot recover alarms.
+  // Full implementation: restore live events and ids before resuming.
+  throw StateError("Snapshot initialization is not implemented in DES demo");
 }
 
-void SimInit::Restart(QueryableBackend* b, boost::uuids::uuid sim_id, int t) {
-  Warn<EXPERIMENTAL_WARNING>(
-      "restart capability is not finalized and fully"
-      " tested. Its behavior may change in future"
-      " releases.");
-  rec_ = new Recorder();
-  InitBase(b, sim_id, t);
-  si_.parent_sim = sim_id;
-  si_.parent_type = "restart";
-  si_.branch_time = t;
-  ctx_->InitSim(si_);  // explicitly force this to show up in the new
-                       // simulations output db
+void SimInit::Restart(QueryableBackend* b, boost::uuids::uuid sim_id, Time t) {
+  throw StateError("Restart is not implemented in DES demo");
 }
 
-void SimInit::Branch(QueryableBackend* b, boost::uuids::uuid prev_sim_id, int t,
+void SimInit::Branch(QueryableBackend* b, boost::uuids::uuid prev_sim_id, Time t,
                      boost::uuids::uuid new_sim_id) {
   throw Error("simulation branching feature not implemented");
 }
 
-void SimInit::InitBase(QueryableBackend* b, boost::uuids::uuid simid, int t) {
-  ctx_ = new Context(&ti_, rec_);
-
-  std::vector<Cond> conds;
-  conds.push_back(Cond("SimId", "==", simid));
-  b_ = new CondInjector(b, conds);
-  t_ = t;
-  simid_ = simid;
-
-  // this sequence is imporant!!!
-  LoadInfo();
-  LoadRecipes();
-  LoadPackages();
-  LoadTransportUnits();
-  LoadSolverInfo();
-  LoadPrototypes();
-  LoadInitialAgents();
-  LoadInventories();
-  LoadBuildSched();
-  LoadDecomSched();
-  LoadNextIds();
-
-  // delete all buffered data that we don't want to be re-recorded in the
-  // output db
-  rec_->Flush();
-}
-
 void SimInit::Snapshot(Context* ctx) {
-  ctx->NewDatum("Snapshots")->AddVal("Time", ctx->time())->Record();
+  const int64_t now = ctx->time().epoch_seconds();
+  ctx->NewDatum("Snapshots")->AddVal("Time", now)->Record();
 
-  // snapshot all agent internal state
-  std::set<Agent*> mlist = ctx->agent_list_;
-  std::set<Agent*>::iterator it;
-  for (it = mlist.begin(); it != mlist.end(); ++it) {
-    Agent* m = *it;
-    if (m->enter_time() != -1) {
-      SimInit::SnapAgent(m);
-    }
+  // Only deployed agents have live state. Walking the id index also makes
+  // snapshot rows reproducible across processes with different addresses.
+  for (const auto& entry : ctx->active_agents_) {
+    SimInit::SnapAgent(entry.second);
   }
 
-  // snapshot all next ids
-  ctx->NewDatum("NextIds")
-      ->AddVal("Time", ctx->time())
-      ->AddVal("Object", std::string("Agent"))
-      ->AddVal("NextId", Agent::next_id_)
-      ->Record();
-  ctx->NewDatum("NextIds")
-      ->AddVal("Time", ctx->time())
-      ->AddVal("Object", std::string("Transaction"))
-      ->AddVal("NextId", ctx->trans_id_)
-      ->Record();
-  ctx->NewDatum("NextIds")
-      ->AddVal("Time", ctx->time())
-      ->AddVal("Object", std::string("Composition"))
-      ->AddVal("NextId", Composition::next_id_)
-      ->Record();
-  ctx->NewDatum("NextIds")
-      ->AddVal("Time", ctx->time())
-      ->AddVal("Object", std::string("ResourceState"))
-      ->AddVal("NextId", Resource::nextstate_id_)
-      ->Record();
-  ctx->NewDatum("NextIds")
-      ->AddVal("Time", ctx->time())
-      ->AddVal("Object", std::string("ResourceObj"))
-      ->AddVal("NextId", Resource::nextobj_id_)
-      ->Record();
-  ctx->NewDatum("NextIds")
-      ->AddVal("Time", ctx->time())
-      ->AddVal("Object", std::string("Product"))
-      ->AddVal("NextId", Product::next_qualid_)
-      ->Record();
+  // A database column has one type across all rows. The event sequence and
+  // conversation id require INT64, so widen the older counters at this edge.
+  auto save_id = [ctx, now](const std::string& name, int64_t next) {
+    ctx->NewDatum("NextIds")
+        ->AddVal("Time", now)
+        ->AddVal("Object", name)
+        ->AddVal("NextId", next)
+        ->Record();
+  };
+  save_id("Agent", Agent::next_id_);
+  save_id("Transaction", ctx->trans_id_);
+  save_id("Composition", Composition::next_id_);
+  save_id("ResourceState", Resource::nextstate_id_);
+  save_id("ResourceObj", Resource::nextobj_id_);
+  save_id("Product", Product::next_qualid_);
+  save_id("Conversation", ctx->conversation_id_);
+  save_id("EventSeq", ctx->ti_->next_seq());
 }
 
 void SimInit::SnapAgent(Agent* m) {
@@ -137,7 +72,7 @@ void SimInit::SnapAgent(Agent* m) {
     for (int i = 0; i < inv.size(); ++i) {
       ctx->NewDatum("AgentStateInventories")
           ->AddVal("AgentId", m->id())
-          ->AddVal("SimTime", ctx->time())
+          ->AddVal("SimTime", ctx->time().epoch_seconds())
           ->AddVal("InventoryName", name)
           ->AddVal("ResourceId", inv[i]->state_id())
           ->Record();
@@ -145,6 +80,9 @@ void SimInit::SnapAgent(Agent* m) {
   }
 }
 
+// DES-DEMO DISCONNECTED: Legacy restore replays build/decom timestep tables.
+// Full implementation: restore the snapshot and its ordered queue together.
+#if 0
 void SimInit::LoadInfo() {
   QueryResult qr = b_->Query("Info", NULL);
   int dur = qr.GetVal<int>("Duration");
@@ -555,6 +493,8 @@ void SimInit::LoadNextIds() {
   }
 }
 
+#endif  // Legacy timestep restore
+
 Material::Ptr SimInit::BuildMaterial(QueryableBackend* b, int resid) {
   Timer ti;
   Recorder rec;
@@ -611,7 +551,7 @@ Material::Ptr SimInit::LoadMaterial(Context* ctx, QueryableBackend* b,
   std::vector<Cond> conds;
   conds.push_back(Cond("ResourceId", "==", state_id));
   QueryResult qr = b->Query("MaterialInfo", &conds);
-  int prev_decay = qr.GetVal<int>("PrevDecayTime");
+  Time prev_decay = Time::FromEpochSeconds(qr.GetVal<int64_t>("PrevDecayTime"));
 
   // get general resource object info
   conds.clear();

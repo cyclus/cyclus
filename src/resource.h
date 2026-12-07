@@ -1,6 +1,8 @@
 #ifndef CYCLUS_SRC_RESOURCE_H_
 #define CYCLUS_SRC_RESOURCE_H_
 
+#include "sim_time.h"
+
 #include <string>
 #include <vector>
 #include <boost/shared_ptr.hpp>
@@ -90,7 +92,7 @@ class Resource {
   /// To enable the Decay method to be called on any child resource, define
   /// a null op Decay method here.
   /// @param curr_time the current time for the decay oepration
-  virtual void Decay(int curr_time) {
+  virtual void Decay(Time curr_time) {
     throw Error("cannot decay resource type " + this->type());
   };
 

@@ -422,7 +422,7 @@ void XMLFileLoader::LoadInitialAgents() {
 
       std::vector<Cond> conds;
       conds.push_back(Cond("SimId", "==", rec_->sim_id()));
-      conds.push_back(Cond("SimTime", "==", static_cast<int>(0)));
+      conds.push_back(Cond("SimTime", "==", ctx_->time().epoch_seconds()));
       conds.push_back(Cond("AgentId", "==", agent->id()));
       CondInjector ci(b_, conds);
       PrefixInjector pi(&ci, "AgentState");

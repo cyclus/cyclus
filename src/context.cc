@@ -30,7 +30,6 @@ SimInfo::SimInfo()
       dt(kDefaultTimeStepDur),
       decay("manual"),
       decay_eps(kDefaultDecayEps),
-      branch_time(-1),
       explicit_inventory(false),
       explicit_inventory_compact(false),
       parent_sim(boost::uuids::nil_uuid()),
@@ -45,7 +44,6 @@ SimInfo::SimInfo(int dur, int y0, int m0, std::string handle)
       dt(kDefaultTimeStepDur),
       decay("manual"),
       decay_eps(kDefaultDecayEps),
-      branch_time(-1),
       handle(handle),
       explicit_inventory(false),
       explicit_inventory_compact(false),
@@ -61,7 +59,6 @@ SimInfo::SimInfo(int dur, int y0, int m0, std::string handle, std::string d)
       dt(kDefaultTimeStepDur),
       decay(d),
       decay_eps(kDefaultDecayEps),
-      branch_time(-1),
       handle(handle),
       explicit_inventory(false),
       explicit_inventory_compact(false),
@@ -70,7 +67,7 @@ SimInfo::SimInfo(int dur, int y0, int m0, std::string handle, std::string d)
       seed(kDefaultSeed),
       stride(kDefaultStride) {}
 
-SimInfo::SimInfo(int dur, boost::uuids::uuid parent_sim, int branch_time,
+SimInfo::SimInfo(int dur, boost::uuids::uuid parent_sim, Time branch_time,
                  std::string parent_type, std::string handle)
     : duration(dur),
       y0(-1),
@@ -99,17 +96,10 @@ Context::~Context() {
   if (rng_ != NULL) {
     delete rng_;
   }
-  // initiate deletion of agents that don't have parents.
-  // dealloc will propagate through hierarchy as agents delete their children
-  std::vector<Agent*> to_del;
-  std::set<Agent*>::iterator it;
-  for (it = agent_list_.begin(); it != agent_list_.end(); ++it) {
-    if ((*it)->parent() == NULL) {
-      to_del.push_back(*it);
-    }
-  }
-  for (int i = 0; i < to_del.size(); ++i) {
-    DelAgent(to_del[i]);
+  // A parent's destructor detaches its children. The context owns every
+  // remaining agent and prototype, including those detached children.
+  while (!agent_list_.empty()) {
+    DelAgent(*agent_list_.begin());
   }
 }
 
@@ -122,36 +112,29 @@ void Context::DelAgent(Agent* m) {
   }
 }
 
-void Context::SchedBuild(Agent* parent, std::string proto_name, int t) {
-#pragma omp critical
-  {
-    if (t == -1) {
-      t = time() + 1;
-    }
-    int pid = (parent != NULL) ? parent->id() : -1;
-    ti_->SchedBuild(parent, proto_name, t);
-    NewDatum("BuildSchedule")
-        ->AddVal("ParentId", pid)
-        ->AddVal("Prototype", proto_name)
-        ->AddVal("SchedTime", time())
-        ->AddVal("BuildTime", t)
-        ->Record();
+void Context::SchedBuild(Agent* parent, std::string prototype, Time t) {
+  if (!t.is_set()) {
+    t = time();
   }
+  ti_->SchedBuild(parent, prototype, t);
+  NewDatum("BuildSchedule")
+      ->AddVal("ParentId", parent ? parent->id() : kNoAgent)
+      ->AddVal("Prototype", prototype)
+      ->AddVal("SchedTime", time().epoch_seconds())
+      ->AddVal("BuildTime", t.epoch_seconds())
+      ->Record();
 }
 
-void Context::SchedDecom(Agent* m, int t) {
-#pragma omp critical
-  {
-    if (t == -1) {
-      t = time();
-    }
-    ti_->SchedDecom(m, t);
-    NewDatum("DecomSchedule")
-        ->AddVal("AgentId", m->id())
-        ->AddVal("SchedTime", time())
-        ->AddVal("DecomTime", t)
-        ->Record();
+void Context::SchedDecom(Agent* agent, Time t) {
+  if (!t.is_set()) {
+    t = time();
   }
+  ti_->SchedDecom(agent, t);
+  NewDatum("DecomSchedule")
+      ->AddVal("AgentId", agent->id())
+      ->AddVal("SchedTime", time().epoch_seconds())
+      ->AddVal("DecomTime", t.epoch_seconds())
+      ->Record();
 }
 
 boost::uuids::uuid Context::sim_id() {
@@ -275,6 +258,7 @@ void Context::InitSim(SimInfo si) {
     throw ValueError("decay_eps must be finite and satisfy 0 <= decay_eps < 1");
   }
 
+  ti_->Initialize(this, si);
   NewDatum("Info")
       ->AddVal("Handle", si.handle)
       ->AddVal("InitialYear", si.y0)
@@ -284,7 +268,7 @@ void Context::InitSim(SimInfo si) {
       ->AddVal("Stride", static_cast<int>(si.stride))
       ->AddVal("ParentSimId", si.parent_sim)
       ->AddVal("ParentType", si.parent_type)
-      ->AddVal("BranchTime", si.branch_time)
+      ->AddVal("BranchTime", si.branch_time.epoch_seconds())
       ->AddVal("CyclusVersion", std::string(version::core()))
       ->AddVal("CyclusVersionDescribe", std::string(version::describe()))
       ->AddVal("SqliteVersion", std::string(version::sqlite3()))
@@ -303,10 +287,8 @@ void Context::InitSim(SimInfo si) {
       ->AddVal("RecordInventoryCompact", si.explicit_inventory_compact)
       ->Record();
 
-  // TODO: when the backends get uint64_t support, the static_cast here should
-  // be removed.
   NewDatum("TimeStepDur")
-      ->AddVal("DurationSecs", static_cast<int>(si.dt))
+      ->AddVal("DurationSecs", static_cast<int64_t>(si.dt))
       ->Record();
 
   NewDatum("Epsilon")
@@ -319,16 +301,80 @@ void Context::InitSim(SimInfo si) {
       ->Record();
 
   si_ = si;
-  ti_->Initialize(this, si);
   rng_->Initialize(si);
 }
 
-int Context::time() {
+ConversationId Context::NextConversationId() {
+  if (conversation_id_ == std::numeric_limits<ConversationId>::max()) {
+    throw StateError("Conversation ids exhausted");
+  }
+  return conversation_id_++;
+}
+
+Time Context::time() {
   return ti_->time();
 }
 
-int Context::CalcTimeDiff(int year, int month) {
-  return ti_->CalcTimeDiff(year, month);
+Time Context::start_time() const {
+  return ti_->start_time();
+}
+
+Time Context::end_time() const {
+  return ti_->end_time();
+}
+
+EventScheduler& Context::event_scheduler() const {
+  return *ti_;
+}
+
+void Context::RegisterAgent(Agent* agent) {
+  auto entry = active_agents_.emplace(agent->id(), agent);
+  if (entry.second) {
+    ++n_prototypes_[agent->prototype()];
+    ++n_specs_[agent->spec()];
+  } else if (entry.first->second != agent) {
+    throw KeyError("Duplicate active agent id");
+  }
+}
+
+void Context::UnregisterAgent(Agent* agent) {
+  if (GetAgent(agent->id()) != agent) {
+    return;
+  }
+  active_agents_.erase(agent->id());
+  --n_prototypes_[agent->prototype()];
+  --n_specs_[agent->spec()];
+  ti_->ForgetAgent(agent->id());
+  for (auto& entry : suppliers_) {
+    auto& ports = entry.second;
+    auto it = ports.lower_bound({agent->id(), ""});
+    while (it != ports.end() && it->agent == agent->id()) {
+      it = ports.erase(it);
+    }
+  }
+}
+
+Agent* Context::GetAgent(AgentId id) const {
+  auto found = active_agents_.find(id);
+  return found == active_agents_.end() ? nullptr : found->second;
+}
+
+void Context::RegisterSupplier(const std::string& directory_key,
+                               const Address& who) {
+  Agent* agent = GetAgent(who.agent);
+  if (!agent || !agent->FindPort(who.port)) {
+    throw KeyError("Unknown supplier address " + who.ToString());
+  }
+  suppliers_[directory_key].insert(who);
+}
+
+std::vector<Address> Context::SuppliersOf(
+    const std::string& directory_key) const {
+  auto entry = suppliers_.find(directory_key);
+  if (entry == suppliers_.end()) {
+    return {};
+  }
+  return {entry->second.begin(), entry->second.end()};
 }
 
 int Context::random() {
@@ -373,14 +419,6 @@ int Context::random_normal_int(double mean, double std_dev, int low, int high) {
   return rng_->random_normal_int(mean, std_dev, low, high);
 }
 
-void Context::RegisterTimeListener(TimeListener* tl) {
-  ti_->RegisterTimeListener(tl);
-}
-
-void Context::UnregisterTimeListener(TimeListener* tl) {
-  ti_->UnregisterTimeListener(tl);
-}
-
 Datum* Context::NewDatum(std::string title) {
   return rec_->NewDatum(title);
 }
@@ -391,10 +429,6 @@ void Context::Snapshot() {
 
 void Context::KillSim() {
   ti_->KillSim();
-}
-
-bool Context::TimerIsQuiet() const {
-  return ti_->IsQuiet();
 }
 
 }  // namespace cyclus

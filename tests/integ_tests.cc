@@ -7,6 +7,7 @@
 #include <limits>
 
 #include <gtest/gtest.h>
+#include <boost/process/system.hpp>
 #include <boost/shared_ptr.hpp>
 
 #include "cyclus.h"
@@ -54,17 +55,15 @@ void RunSim(std::string infile, SqliteBack* back) {
   r.RegisterBackend(back);
 
   infile = FullPath(infile);
-  SimInit si;
   if (IsFlatSchema(infile)) {
     XMLFlatLoader l(&r, back, Env::rng_schema(true), infile);
     l.LoadSim();
+    l.RunSim();
   } else {
     XMLFileLoader l(&r, back, Env::rng_schema(false), infile);
     l.LoadSim();
+    l.RunSim();
   }
-  si.Init(&r, back);
-  si.timer()->SetQuiet(true);
-  si.timer()->RunSim();
   r.Flush();
   PyStop();
 }
@@ -72,7 +71,8 @@ void RunSim(std::string infile, SqliteBack* back) {
 // Generated methods carry the XML input and default through the last snapshot.
 TEST(Int64StateTests, XmlToSnapshot) {
   constexpr int64_t kEpochSeconds = 4'000'000'000;
-  constexpr int kFinalSimTime = 1;
+  const int64_t kFinalSimTime = Time::FromDate(2000, 1, 1).epoch_seconds() +
+                                kDefaultTimeStepDur;
   SqliteBack back(":memory:");
   RunSim("int64_state.xml", &back);
 
@@ -83,6 +83,65 @@ TEST(Int64StateTests, XmlToSnapshot) {
   EXPECT_EQ(kEpochSeconds, qr.GetVal<int64_t>("epoch_seconds"));
   EXPECT_EQ(std::numeric_limits<int64_t>::min(),
             qr.GetVal<int64_t>("default_epoch_seconds"));
+}
+
+// Run fresh XML through the installed CLI and inspect its output database.
+// If main() replaces the timer after loading, the facility's first alarm
+// disappears with the old queue and the expected firing record is missing.
+class EventStartupTests : public ::testing::Test {
+ protected:
+  fs::path output = fs::temp_directory_path() / fs::unique_path();
+
+  int RunCli(const std::string& input) {
+    return boost::process::system(Env::GetInstallPath() + "/bin/cyclus",
+                                  "-o", output.string(), FullPath(input));
+  }
+
+  void TearDown() override { fs::remove(output); }
+};
+
+// An unused prototype satisfies the schema while only two agents deploy.
+TEST_F(EventStartupTests, IdleReachesHorizon) {
+  ASSERT_EQ(0, RunCli("des_idle.xml"));
+  SqliteBack back(output.string());
+  const Time start = Time::FromDate(2040, 1, 1);
+  const Time end = start + Duration::Minutes(2);
+
+  EXPECT_EQ(INT64, back.ColumnTypes("AgentEntry").at("EnterTime"));
+  auto entries = back.Query("AgentEntry", nullptr);
+  ASSERT_EQ(2, entries.rows.size());
+  for (int row = 0; row < entries.rows.size(); ++row) {
+    EXPECT_EQ(start.epoch_seconds(), entries.GetVal<int64_t>("EnterTime", row));
+  }
+  auto finish = back.Query("Finish", nullptr);
+  ASSERT_EQ(1, finish.rows.size());
+  EXPECT_FALSE(finish.GetVal<bool>("EarlyTerm"));
+  EXPECT_EQ(end.epoch_seconds(), finish.GetVal<int64_t>("EndTime"));
+  auto snapshots = back.Query("Snapshots", nullptr);
+  ASSERT_EQ(2, snapshots.rows.size());
+  EXPECT_EQ(start.epoch_seconds(), snapshots.GetVal<int64_t>("Time", 0));
+  EXPECT_EQ(end.epoch_seconds(), snapshots.GetVal<int64_t>("Time", 1));
+
+  // Even an idle queue consumed a sequence for the final SimEnd operation.
+  std::vector<Cond> at_end{Cond("Time", "==", end.epoch_seconds()),
+                           Cond("Object", "==", std::string("EventSeq"))};
+  auto ids = back.Query("NextIds", &at_end);
+  ASSERT_EQ(1, ids.rows.size());
+  EXPECT_EQ(1, ids.GetVal<int64_t>("NextId"));
+}
+
+// Running the loader's live timer preserves the first alarm across startup.
+TEST_F(EventStartupTests, BuildAlarmFiresOnceAndDecommissions) {
+  ASSERT_EQ(0, RunCli("des_first_alarm.xml"));
+  SqliteBack back(output.string());
+  const Time due = Time::FromDate(2040, 1, 1) + Duration::Seconds(1);
+  auto fired = back.Query("FirstAlarm", nullptr);
+  ASSERT_EQ(1, fired.rows.size());
+  EXPECT_EQ(due.epoch_seconds(), fired.GetVal<int64_t>("Time"));
+  auto exits = back.Query("AgentExit", nullptr);
+  ASSERT_EQ(1, exits.rows.size());
+  EXPECT_EQ(fired.GetVal<int>("AgentId"), exits.GetVal<int>("AgentId"));
+  EXPECT_EQ(due.epoch_seconds(), exits.GetVal<int64_t>("ExitTime"));
 }
 
 // DES-DEMO DISCONNECTED: These XML scenarios load legacy facility modules.

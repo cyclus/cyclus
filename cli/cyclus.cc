@@ -1,5 +1,6 @@
 #include "platform.h"
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <cstdlib>
 #include <cstring>
@@ -12,7 +13,6 @@
 #include <boost/shared_ptr.hpp>
 #include <boost/filesystem.hpp>
 #include <boost/uuid/uuid_io.hpp>
-#include <boost/uuid/string_generator.hpp>
 #if CYCLUS_IS_PARALLEL
 #include <omp.h>
 #endif // CYCLUS_IS_PARALLEL
@@ -21,7 +21,6 @@
 #include "pyhooks.h"
 #include "pyne.h"
 #include "query_backend.h"
-#include "sim_init.h"
 #include "sqlite_back.h"
 #include "xml_file_loader.h"
 #include "xml_flat_loader.h"
@@ -82,7 +81,13 @@ int main(int argc, char* argv[]) {
 
   // Process positional args
   std::string infile;
-  if (ai.vm.count("input-file") == 0 && ai.restart == "") {
+  // DES-DEMO DISCONNECTED: The CLI cannot restore a timestep snapshot.
+  // Full implementation: restore the event queue, counters and agent state.
+  if (!ai.restart.empty()) {
+    std::cerr << "Restart is not implemented in DES demo\n";
+    return 1;
+  }
+  if (ai.vm.count("input-file") == 0) {
     std::cout << "No input file specified.\n"
               << usage << "\n\n"
               << ai.cli_options << "\n";
@@ -159,73 +164,37 @@ int main(int argc, char* argv[]) {
     }
   }
 
-  SimInit si;
-  if (ai.restart == "") {
-    // Read input file and initialize db and simulation from input file
-    bool ms_print = false;
-    if(ai.vm.count("rng-print") >= 1){
-      ms_print = true;
-    }
-    try {
-      if (ai.flat_schema) {
-        XMLFlatLoader l(&rec, fback, ai.schema_path, infile, format, ms_print);
-        l.LoadSim();
-      } else {
-        XMLFileLoader l(&rec, fback, ai.schema_path, infile, format, ms_print);
-        l.LoadSim();
-      }
-    } catch (cyclus::Error e) {
-      CLOG(LEV_ERROR) << e.what();
-      return 1;
-    }
-    si.Init(&rec, fback);
-  } else {
-    // Read output db and restart simulation from specified simid and timestep
-    std::vector<std::string> parts;
-    boost::split(parts, ai.restart, boost::is_any_of(":"));
-    if (parts.size() != 3) {
-      std::cerr << "invalid restart spec: need 3 parts [db-file]:[sim-id]:[timestep]\n";
-      return 1;
-    }
-
-    fs::path dbfile = parts[0];
-    boost::uuids::string_generator gen;
-    boost::uuids::uuid simid;
-    int t;
-    try {
-      simid = gen(parts[1]);
-      t = boost::lexical_cast<int>(parts[2]);
-    } catch (std::exception err) {
-      std::cerr << "invalid restart spec: simid or time is invalid\n";
-      return 1;
-    }
-    FullBackend* rback = NULL;
-    RecBackend::Deleter bdel;
-
-    std::string ext = dbfile.extension().string();
-    if (ext == ".h5") {
-      rback = new Hdf5Back(dbfile.c_str());
+  // Keep the loader alive through dispatch. Initial Build calls have already
+  // put their first alarms into this timer before the initial snapshot.
+  std::unique_ptr<XMLFileLoader> loader;
+  bool ms_print = ai.vm.count("rng-print") != 0;
+  try {
+    if (ai.flat_schema) {
+      loader = std::make_unique<XMLFlatLoader>(
+          &rec, fback, ai.schema_path, infile, format, ms_print);
     } else {
-      rback = new SqliteBack(dbfile.c_str());
+      loader = std::make_unique<XMLFileLoader>(
+          &rec, fback, ai.schema_path, infile, format, ms_print);
     }
-    bdel.Add(rback);
-
-    si.Restart(rback, simid, t);
-    si.recorder()->RegisterBackend(fback);
+    loader->LoadSim();
+  } catch (const std::exception& err) {
+    CLOG(LEV_ERROR) << err.what();
+    return 1;
   }
 
-  char* CYCLUS_NO_CATCH = getenv("CYCLUS_NO_CATCH");
-  if( CYCLUS_NO_CATCH !=NULL && CYCLUS_NO_CATCH != "0" ){
-    si.timer()->RunSim();
-  }   else {
+  const char* no_catch = std::getenv("CYCLUS_NO_CATCH");
+  if (no_catch && std::string(no_catch) != "0") {
+    loader->RunSim();
+  } else {
     try {
-      si.timer()->RunSim();
-    } catch (cyclus::Error err) {
+      loader->RunSim();
+    } catch (const std::exception& err) {
       std::cerr << err.what() << "\n";
       return 1;
     }
   }
 
+  loader.reset();
   rec.Flush();
 
   PyStop();
@@ -234,7 +203,7 @@ int main(int argc, char* argv[]) {
   std::cout << "Status: Cyclus run successful!" << std::endl;
   std::cout << "Output location: " << ai.output_path << std::endl;
   std::cout << "Simulation ID: " << boost::lexical_cast<std::string>
-               (si.context()->sim_id()) << std::endl;
+               (rec.sim_id()) << std::endl;
 
   return 0;
 }

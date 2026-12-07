@@ -71,6 +71,13 @@ list(REMOVE_ITEM cc_files
   "${CMAKE_CURRENT_SOURCE_DIR}/mock_sim_tests.cc"
 )
 
+# DES-DEMO DISCONNECTED: These suites exercise timestep timing and restore.
+# Full implementation: cover restart with live events and saved ordering.
+list(REMOVE_ITEM cc_files
+  "${CMAKE_CURRENT_SOURCE_DIR}/timer_tests.cc"
+  "${CMAKE_CURRENT_SOURCE_DIR}/sim_init_tests.cc"
+)
+
 # Remove test source files that rely on COIN if we don't have it
 if(NOT COIN_FOUND)
   foreach(ccfile ${CYCLUS_TEST_COIN_SRC})

@@ -139,7 +139,7 @@ template <class T> class TradeExecutor {
               ->AddVal("ReceiverId", requester->id())
               ->AddVal("ResourceId", rsrc->state_id())
               ->AddVal("Commodity", trade.request->commodity())
-              ->AddVal("Time", ctx->time())
+              ->AddVal("Time", ctx->time().epoch_seconds())
               ->AddVal("UnitCost", adjusted_unit_cost)
               ->AddVal("UnitCostMod", adjusted_unit_cost_mod)
               ->AddVal("ArcCost", adjusted_arc_cost)

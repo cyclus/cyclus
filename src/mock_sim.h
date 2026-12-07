@@ -199,9 +199,11 @@ class MockSim {
   Agent* agent;
 
  private:
-  Context ctx_;
+  // Context unregisters live agents during teardown. Its timer and recorder
+  // must still exist while the context and its agents are being destroyed.
   Timer ti_;
   Recorder rec_;
+  Context ctx_;
   SqliteBack* back_;
 };
 

@@ -13,11 +13,13 @@
 
 namespace cyclus {
 
-/// The five scheduling priorities, listed from first to last. At each pop,
+/// The scheduling priorities, listed from first to last. At each pop,
 /// an alarm at the earliest queued time goes before any message at that time,
 /// so production can run before a request sees the inventory. Within each
 /// class all handler or message types share one priority and ties use seq.
-enum class EventClass : uint8_t { kBuild, kAlarm, kMessage, kDecom, kSnapshot };
+enum class EventClass : uint8_t {
+  kBuild, kAlarm, kMessage, kDecom, kSnapshot, kSimEnd
+};
 
 /// Dispatch order. The queue assigns seq to break ties in arrival order.
 struct EventKey {
@@ -34,7 +36,7 @@ struct EventKey {
 
 /// Data for an event that the kernel handles itself.
 struct KernelOp {
-  enum class Kind { kBuild, kDecom, kSnapshot };
+  enum class Kind { kBuild, kDecom, kSnapshot, kSimEnd };
   Kind kind;
   std::string prototype;      ///< Prototype name for a build.
   AgentId parent = kNoAgent;  ///< Parent for a build.

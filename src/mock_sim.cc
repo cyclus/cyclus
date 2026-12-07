@@ -21,7 +21,7 @@ void InitAgent(Agent* a, std::stringstream& config, Recorder* rec,
 
   std::vector<Cond> conds;
   conds.push_back(Cond("SimId", "==", rec->sim_id()));
-  conds.push_back(Cond("SimTime", "==", static_cast<int>(0)));
+  conds.push_back(Cond("SimTime", "==", a->context()->time().epoch_seconds()));
   conds.push_back(Cond("AgentId", "==", a->id()));
   CondInjector ci(back, conds);
 
