@@ -13,7 +13,7 @@
 
 namespace cyclus {
 
-Facility::Facility(Context* ctx) : Trader(this), Agent(ctx) {
+Facility::Facility(Context* ctx) : Agent(ctx) {
   kind_ = std::string("Facility");
 }
 
@@ -25,12 +25,6 @@ void Facility::InitFrom(Facility* m) {
 
 void Facility::Build(Agent* parent) {
   Agent::Build(parent);
-}
-
-void Facility::EnterNotify() {
-  Agent::EnterNotify();
-  context()->RegisterTrader(dynamic_cast<Trader*>(this));
-  context()->RegisterTimeListener(this);
 }
 
 std::string Facility::str() {
@@ -45,8 +39,8 @@ void Facility::Decommission() {
     throw Error("Cannot decommission " + prototype());
   }
 
-  context()->UnregisterTrader(dynamic_cast<Trader*>(this));
-  context()->UnregisterTimeListener(this);
+  // DES-DEMO DISCONNECTED: Facility entry and exit skip DRE/tick registration.
+  // Full implementation: manage event addresses across the agent lifecycle.
   Agent::Decommission();
 }
 

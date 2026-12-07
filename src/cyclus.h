@@ -62,8 +62,8 @@ extern "C" {
 #if CYCLUS_HAS_COIN
 #include "toolkit/building_manager.h"
 #endif
-#include "toolkit/matl_buy_policy.h"
-#include "toolkit/matl_sell_policy.h"
+// DES-DEMO DISCONNECTED: The legacy material policy APIs are out of the build.
+// Full implementation: expose the event-driven policies here.
 #include "toolkit/commodity.h"
 #include "toolkit/commodity_producer.h"
 #include "toolkit/commodity_producer_manager.h"

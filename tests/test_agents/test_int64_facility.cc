@@ -14,11 +14,8 @@ class TestInt64Facility : public cyclus::Facility {
 
   #pragma cyclus
 
-  /// Leaves the state intact at the start of the timestep.
-  void Tick() override {}
-
-  /// Leaves the state intact at the end of the timestep.
-  void Tock() override {}
+  // DES-DEMO DISCONNECTED: This idle fixture no longer supplies Tick/Tock.
+  // Full implementation: keep its state round trip independent of scheduling.
 
  private:
   #pragma cyclus var {"doc": "Time in seconds since the Unix epoch."}

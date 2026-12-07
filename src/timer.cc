@@ -55,9 +55,6 @@ void Timer::RunSim() {
                   << " to end=" << si_.duration;
   CLOG(LEV_INFO1) << "Beginning simulation";
 
-  ExchangeManager<Material> matl_manager(ctx_);
-  ExchangeManager<Product> genrsrc_manager(ctx_);
-
   if (!progress_bar_ && ProgressBarEnabled()) {
     SetupProgressBar();
   }
@@ -74,8 +71,8 @@ void Timer::RunSim() {
     DoBuild();
     CLOG(LEV_INFO2) << "Beginning Tick for time: " << time_;
     DoTick();
-    CLOG(LEV_INFO2) << "Beginning DRE for time: " << time_;
-    DoResEx(&matl_manager, &genrsrc_manager);
+    // DES-DEMO DISCONNECTED: The timestep loop no longer runs the DRE.
+    // Full implementation: dispatch queued market messages in the event loop.
     CLOG(LEV_INFO2) << "Beginning Tock for time: " << time_;
     DoTock();
     CLOG(LEV_INFO2) << "Beginning Decision for time: " << time_;
@@ -134,12 +131,6 @@ void Timer::DoTick() {
   for (size_t i = 0; i < cpp_tickers_.size(); ++i) {
     cpp_tickers_[i]->Tick();
   }
-}
-
-void Timer::DoResEx(ExchangeManager<Material>* matmgr,
-                    ExchangeManager<Product>* genmgr) {
-  matmgr->Execute();
-  genmgr->Execute();
 }
 
 void Timer::DoTock() {

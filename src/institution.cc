@@ -35,29 +35,8 @@ void Institution::Build(Agent* parent) {
   Agent::Build(parent);
 }
 
-void Institution::EnterNotify() {
-  context()->RegisterTimeListener(this);
-}
-
-void Institution::Decommission() {
-  context()->UnregisterTimeListener(this);
-  Agent::Decommission();
-}
-
-void Institution::Tock() {
-  std::set<Agent*>::iterator it;
-  for (it = children().begin(); it != children().end(); ++it) {
-    Agent* a = *it;
-    if (a->lifetime() != -1 && context()->time() >= a->exit_time()) {
-      Facility* fac = dynamic_cast<Facility*>(a);
-      if (fac == NULL || fac->CheckDecommissionCondition()) {
-        CLOG(LEV_INFO3) << a->prototype()
-                        << " has reached the end of its lifetime";
-        context()->SchedDecom(a);
-      }
-    }
-  }
-}
+// DES-DEMO DISCONNECTED: Institution::Tock no longer polls child lifetimes.
+// Full implementation: schedule decommissioning when each facility is built.
 
 Region* Institution::GetParentRegion(int layer) {
   return dynamic_cast<Region*>(GetAncestorOfKind("Region", layer));

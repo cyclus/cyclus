@@ -6,7 +6,6 @@
 #include <memory>
 
 #include "context.h"
-#include "exchange_manager.h"
 #include "product.h"
 #include "material.h"
 #include "infile_tree.h"
@@ -96,10 +95,6 @@ class Timer {
   /// sends the tick signal to all of the agents receiving time
   /// notifications.
   void DoTick();
-
-  /// Runs the resource exchange process for all traders.
-  void DoResEx(ExchangeManager<Material>* matmgr,
-               ExchangeManager<Product>* genmgr);
 
   /// sends the tock signal to all of the agents receiving time
   /// notifications.
