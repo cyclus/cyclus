@@ -35,6 +35,7 @@ TEST(DiscoveryTests, DiscoverArchetypes) {
   EXPECT_EQ(exp, obs);
 }
 
+// The built-in module exports the three active demo archetypes.
 TEST(DiscoveryTests, DiscoverSpec) {
   using std::string;
   using std::set;
@@ -42,11 +43,13 @@ TEST(DiscoveryTests, DiscoverSpec) {
   set<string> exp;
   exp.insert(":agents:NullInst");
   exp.insert(":agents:NullRegion");
+  exp.insert(":agents:Transport");
   // DES-DEMO DISCONNECTED: The agents module omits five legacy facilities.
   // Full implementation: check discovery of the active event-driven modules.
   EXPECT_EQ(exp, obs);
 }
 
+// The active built-in archetypes are discoverable from an installed binary.
 TEST(DiscoveryTests, DiscoverSpecsInInstallPath) {
   using std::string;
   using std::set;
@@ -55,6 +58,7 @@ TEST(DiscoveryTests, DiscoverSpecsInInstallPath) {
   set<string> exp;
   exp.insert(":agents:NullInst");
   exp.insert(":agents:NullRegion");
+  exp.insert(":agents:Transport");
   for (set<string>::iterator it = exp.begin(); it != exp.end(); ++it)
     EXPECT_EQ(1, obs.count(*it));
 }

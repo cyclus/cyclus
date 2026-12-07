@@ -20,7 +20,8 @@ class RfqSellPolicy : public EventTarget {
   /// @param unit_cost price per kg.
   /// @param offer_ttl offer time to live, measured from when the seller
   /// makes the offer. An order must reach the seller before expiry.
-  /// @throws ValueError for a nonpositive TTL or a carrier in direct mode.
+  /// @param carrier_prototype preferred carrier, or empty for direct delivery.
+  /// @throws ValueError for a nonpositive TTL.
   void Init(Agent* manager, ResBuf<Material>* buf, std::string port,
             std::string commodity, double unit_cost, Duration offer_ttl,
             std::string carrier_prototype = "");
@@ -45,6 +46,7 @@ class RfqSellPolicy : public EventTarget {
   std::string commodity_;
   double unit_cost_ = 0;
   Duration offer_ttl_;
+  std::string carrier_prototype_;
   std::map<ConversationId, double> reserved_qty_;
   std::map<ConversationId, AlarmId> expiry_alarm_;
   double total_reserved_ = 0;

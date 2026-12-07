@@ -1,5 +1,5 @@
 // Answers RFQs, manages the lifetime of reservations, and records each
-// successful order as the seller sends its material to the buyer.
+// successful order when the seller dispatches the material.
 
 #include "rfq_sell_policy.h"
 
@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "context.h"
+#include "logger.h"
 #include "transaction_recorder.h"
 
 namespace cyclus {
@@ -27,15 +28,13 @@ void RfqSellPolicy::Init(Agent* manager, ResBuf<Material>* buf,
   if (offer_ttl <= Duration()) {
     throw ValueError("RFQ offer_ttl must be positive");
   }
-  if (!carrier_prototype.empty()) {
-    throw ValueError("Direct RFQ delivery requires an empty carrier name");
-  }
   manager_ = manager;
   buf_ = buf;
   port_ = std::move(port);
   commodity_ = std::move(commodity);
   unit_cost_ = unit_cost;
   offer_ttl_ = offer_ttl;
+  carrier_prototype_ = std::move(carrier_prototype);
 }
 
 void RfqSellPolicy::Start() {
@@ -73,6 +72,21 @@ void RfqSellPolicy::HandleOrder(const MessageHeader& hdr, const Order& order) {
   material->unit_value(unit_cost_);
   Delivery delivery(material, manager_->id(), commodity_, unit_cost_);
   RecordTransaction(event_context(), hdr.from.agent, delivery);
+
+  if (!carrier_prototype_.empty()) {
+    auto carriers = event_context()->SuppliersOf("carrier:" + carrier_prototype_);
+    if (!carriers.empty()) {
+      // The directory sorts addresses by agent id, then by port name.
+      Send(carriers.front(),
+           ConsignRequest(material, hdr.from, manager_->id(), commodity_,
+                          unit_cost_),
+           hdr.conversation);
+      return;
+    }
+    CLOG(LEV_WARN) << "No carrier named '" << carrier_prototype_
+                   << "' for seller " << address().ToString()
+                   << "; delivering directly to " << hdr.from.ToString();
+  }
   Send(hdr.from, std::move(delivery), hdr.conversation);
 }
 

@@ -312,6 +312,7 @@ void SqliteBack::Bind(boost::spirit::hold_any v, DbTypes type,
       CYCLUS_BINDVAL(VECTOR_STRING, std::vector<std::string>);
       CYCLUS_BINDVAL(MAP_INT_DOUBLE, std::map<int CYCLUS_COMMA double>);
       CYCLUS_BINDVAL(MAP_INT_INT, std::map<int CYCLUS_COMMA int>);
+      CYCLUS_BINDVAL(MAP_INT_INT64, std::map<int CYCLUS_COMMA int64_t>);
       CYCLUS_BINDVAL(MAP_INT_STRING, std::map<int CYCLUS_COMMA std::string>);
       CYCLUS_BINDVAL(MAP_STRING_INT, std::map<std::string CYCLUS_COMMA int>);
       CYCLUS_BINDVAL(MAP_STRING_DOUBLE,
@@ -440,6 +441,7 @@ boost::spirit::hold_any SqliteBack::ColAsVal(SqlStatement::Ptr stmt,
       CYCLUS_LOADVAL(VECTOR_STRING, std::vector<std::string>);
       CYCLUS_LOADVAL(MAP_INT_DOUBLE, std::map<int CYCLUS_COMMA double>);
       CYCLUS_LOADVAL(MAP_INT_INT, std::map<int CYCLUS_COMMA int>);
+      CYCLUS_LOADVAL(MAP_INT_INT64, std::map<int CYCLUS_COMMA int64_t>);
       CYCLUS_LOADVAL(MAP_INT_STRING, std::map<int CYCLUS_COMMA std::string>);
       CYCLUS_LOADVAL(MAP_STRING_DOUBLE,
                      std::map<std::string CYCLUS_COMMA double>);
@@ -548,6 +550,7 @@ DbTypes SqliteBack::Type(boost::spirit::hold_any v) {
     type_map[&typeid(std::list<int>)] = LIST_INT;
     type_map[&typeid(std::list<std::string>)] = LIST_STRING;
     type_map[&typeid(std::map<int, int>)] = MAP_INT_INT;
+    type_map[&typeid(std::map<int, int64_t>)] = MAP_INT_INT64;
     type_map[&typeid(std::map<int, double>)] = MAP_INT_DOUBLE;
     type_map[&typeid(std::map<int, std::string>)] = MAP_INT_STRING;
     type_map[&typeid(std::map<std::string, int>)] = MAP_STRING_INT;

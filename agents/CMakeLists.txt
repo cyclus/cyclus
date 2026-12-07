@@ -8,6 +8,7 @@ endforeach()
 
 use_cyclus("agents" "null_inst")
 use_cyclus("agents" "null_region")
+use_cyclus("agents" "transport")
 # DES-DEMO DISCONNECTED: Source, Sink, KFacility, Prey and Predator use the DRE.
 # Full implementation: register event-driven versions as they become available.
 install_cyclus_module("agents" "" "NONE")

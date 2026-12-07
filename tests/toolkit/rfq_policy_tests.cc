@@ -16,9 +16,11 @@ namespace {
 constexpr Duration kQuoteWindow = Duration::Seconds(2);
 constexpr Duration kRetryDelay = Duration::Seconds(3);
 constexpr Duration kLongTtl = Duration::Minutes(1);
+constexpr Duration kTransitTime = Duration::Seconds(10);
 constexpr double kLowPricePerKg = 2;
 constexpr double kHighPricePerKg = 3;
 constexpr int kPost2038Year = 2040;
+constexpr char kCarrierName[] = "Truck";
 
 class Buyer : public TestAgent {
  public:
@@ -46,7 +48,7 @@ class Seller : public TestAgent {
 
   void EnterNotify() override {
     TestAgent::EnterNotify();
-    sell.Init(this, &stock, "out", "bread", price_, ttl_);
+    sell.Init(this, &stock, "out", "bread", price_, ttl_, carrier);
     sell.Start();
   }
 
@@ -57,6 +59,7 @@ class Seller : public TestAgent {
 
   ResBuf<Material> stock;
   RfqSellPolicy sell;
+  std::string carrier;
 
  private:
   double price_;
@@ -289,12 +292,15 @@ class ImpatientBuyer : public Buyer {
 
   void WhileCollecting() {
     buy.RequestNow();
-    // FIFO puts this second check after CloseQuotes. Alarm priority still
-    // puts it before the Order message and the resulting Delivery.
-    SetAlarm(Duration(), &ImpatientBuyer::WhileAwaitingDelivery);
+    // With zero delay, FIFO puts this after CloseQuotes, and alarm
+    // priority puts it before the Order message. Transport tests delay
+    // this second check until the shipment is in transit.
+    SetAlarm(attempt_delay, &ImpatientBuyer::WhileAwaitingDelivery);
   }
 
   void WhileAwaitingDelivery() { buy.RequestNow(); }
+
+  Duration attempt_delay;
 };
 CYCLUS_REGISTER_ALARM(ImpatientBuyer, WhileCollecting);
 CYCLUS_REGISTER_ALARM(ImpatientBuyer, WhileAwaitingDelivery);
@@ -311,6 +317,212 @@ TEST_F(RfqPolicyTests, RequestNowAccountsForOutstandingWork) {
 
   EXPECT_EQ(1, Events("Name", "Rfq").rows.size());
   EXPECT_DOUBLE_EQ(1, impatient.stock.quantity());
+}
+
+class TransportTests : public RfqPolicyTests {
+ protected:
+  // Configure and clone the installed archetype the same way XML startup
+  // does, including reading its initial state from the backend.
+  void LoadPrototype(Duration transit_time) {
+    Agent* carrier = DynamicModule::Make(&ctx, spec);
+    std::stringstream xml;
+    xml << "<facility><name>" << kCarrierName << "</name><config><Transport>"
+        << "<transit_time>" << transit_time.seconds() << "</transit_time>"
+        << "</Transport></config></facility>";
+    XMLParser parser;
+    parser.Init(xml);
+    InfileTree config(parser);
+    carrier->Agent::InfileToDb(&config, DbInit(carrier, true));
+    carrier->InfileToDb(&config, DbInit(carrier));
+    rec.Flush();
+
+    CondInjector by_id(&db, {Cond("AgentId", "==", carrier->id())});
+    PrefixInjector base(&by_id, "AgentState");
+    carrier->Agent::InitFrom(&base);
+    PrefixInjector state(&by_id, StatePrefix());
+    carrier->InitFrom(&state);
+    ctx.AddPrototype(kCarrierName, carrier);
+  }
+
+  std::string StatePrefix() { return "AgentState" + spec.Sanitize(); }
+
+  AgentSpec spec{":agents:Transport"};
+};
+
+// The lowest-id carrier delivers exactly one transit interval after sale.
+TEST_F(TransportTests, DeliversAfterTransit) {
+  Start(kQuoteWindow + kTransitTime);
+  LoadPrototype(kTransitTime);
+  Agent* first = ctx.CreateAgent<Agent>(kCarrierName);
+  Agent* second = ctx.CreateAgent<Agent>(kCarrierName);
+  second->Build(nullptr);
+  first->Build(nullptr);
+  first->EnterNotify();
+
+  buyer.stock.capacity(1);
+  buyer.Build(nullptr);
+  Seller seller(&ctx, kLowPricePerKg);
+  seller.carrier = kCarrierName;
+  seller.Build(nullptr);
+  auto goods = seller.stock.Peek();
+
+  Time received;
+  buyer.buy.SetReceiveCallback([&](Material::Ptr material) {
+    EXPECT_EQ(goods, material);
+    received = ctx.time();
+  });
+  Run();
+
+  const Time depart = ctx.start_time() + kQuoteWindow;
+  const Time arrive = depart + kTransitTime;
+  EXPECT_EQ(arrive, received);
+  EXPECT_DOUBLE_EQ(1, buyer.stock.quantity());
+
+  auto orders = Events("Name", "Order");
+  auto consignments = Events("Name", "ConsignRequest");
+  auto deliveries = Events("Name", "Delivery");
+  ASSERT_EQ(1, orders.rows.size());
+  ASSERT_EQ(1, consignments.rows.size());
+  ASSERT_EQ(1, deliveries.rows.size());
+  EXPECT_EQ(first->id(), consignments.GetVal<int>("TargetAgent"));
+  EXPECT_EQ(first->id(), deliveries.GetVal<int>("FromAgent"));
+  EXPECT_EQ("in", deliveries.GetVal<std::string>("TargetPort"));
+  EXPECT_EQ("ok", deliveries.GetVal<std::string>("Outcome"));
+  const auto conversation = orders.GetVal<int64_t>("Conversation");
+  EXPECT_EQ(conversation, consignments.GetVal<int64_t>("Conversation"));
+  EXPECT_EQ(conversation, deliveries.GetVal<int64_t>("Conversation"));
+  EXPECT_EQ(depart.epoch_seconds(), orders.GetVal<int64_t>("Time"));
+
+  auto trades = db.Query("Transactions", nullptr);
+  auto shipments = db.Query("Shipments", nullptr);
+  ASSERT_EQ(1, trades.rows.size());
+  ASSERT_EQ(1, shipments.rows.size());
+  EXPECT_EQ(depart.epoch_seconds(), trades.GetVal<int64_t>("Time"));
+  EXPECT_EQ(seller.id(), trades.GetVal<int>("SenderId"));
+  EXPECT_EQ(buyer.id(), trades.GetVal<int>("ReceiverId"));
+  EXPECT_EQ(0, shipments.GetVal<int>("ShipmentId"));
+  EXPECT_EQ(first->id(), shipments.GetVal<int>("CarrierId"));
+  EXPECT_EQ(seller.id(), shipments.GetVal<int>("SellerId"));
+  EXPECT_EQ(buyer.id(), shipments.GetVal<int>("ReceiverId"));
+  EXPECT_EQ(goods->state_id(), shipments.GetVal<int>("ResourceId"));
+  EXPECT_EQ("bread", shipments.GetVal<std::string>("Commodity"));
+  EXPECT_EQ(depart.epoch_seconds(), shipments.GetVal<int64_t>("DepartTime"));
+  EXPECT_EQ(arrive.epoch_seconds(), shipments.GetVal<int64_t>("ArriveTime"));
+  EXPECT_TRUE(shipments.GetVal<bool>("Delivered"));
+  EXPECT_EQ(0, db.Tables().count("AgentStateInventories"));
+}
+
+// A buyer with no spare capacity cannot order again while goods are in transit.
+TEST_F(TransportTests, OutstandingOrderReservesSpaceInTransit) {
+  Start(kQuoteWindow + kTransitTime);
+  LoadPrototype(kTransitTime);
+  ctx.CreateAgent<Agent>(kCarrierName)->Build(nullptr);
+  ImpatientBuyer impatient(&ctx);
+  impatient.attempt_delay = Duration::Seconds(1);
+  impatient.stock.capacity(1);
+  impatient.Build(nullptr);
+  Seller seller(&ctx, kLowPricePerKg);
+  seller.carrier = kCarrierName;
+  seller.Build(nullptr);
+  seller.stock.Push(NewBlankMaterial(1));
+  Run();
+
+  auto attempts = Events("Name", "ImpatientBuyer::WhileAwaitingDelivery");
+  ASSERT_EQ(1, attempts.rows.size());
+  const Time check_time =
+      ctx.start_time() + kQuoteWindow + impatient.attempt_delay;
+  EXPECT_EQ(check_time.epoch_seconds(), attempts.GetVal<int64_t>("Time"));
+  EXPECT_EQ(1, Events("Name", "Rfq").rows.size());
+  EXPECT_DOUBLE_EQ(1, impatient.stock.quantity());
+  EXPECT_DOUBLE_EQ(1, seller.stock.quantity());
+}
+
+// A departed buyer leaves the goods and their full-width metadata in custody.
+TEST_F(TransportTests, KeepsShipmentForDepartedBuyer) {
+  Start(kQuoteWindow + kTransitTime);
+  LoadPrototype(kTransitTime);
+  Agent* carrier = ctx.CreateAgent<Agent>(kCarrierName);
+  carrier->Build(nullptr);
+  Buyer* departing = new Buyer(&ctx);
+  departing->Build(nullptr);
+  const AgentId buyer_id = departing->id();
+  const Time depart = ctx.start_time() + kQuoteWindow;
+  const Time arrive = depart + kTransitTime;
+  ctx.SchedDecom(departing, depart + Duration::Seconds(1));
+  Seller seller(&ctx, kLowPricePerKg);
+  seller.carrier = kCarrierName;
+  seller.Build(nullptr);
+  auto composition = seller.stock.Pop(1)->comp();
+  auto goods = Material::Create(&seller, 1, composition);
+  seller.stock.Push(goods);
+  Run();
+
+  EXPECT_EQ(nullptr, ctx.GetAgent(buyer_id));
+  EXPECT_TRUE(Events("Name", "Delivery").rows.empty());
+  auto shipments = db.Query("Shipments", nullptr);
+  ASSERT_EQ(1, shipments.rows.size());
+  EXPECT_FALSE(shipments.GetVal<bool>("Delivered"));
+  EXPECT_EQ(buyer_id, shipments.GetVal<int>("ReceiverId"));
+  EXPECT_EQ(arrive.epoch_seconds(), shipments.GetVal<int64_t>("ArriveTime"));
+  int shipment_id = shipments.GetVal<int>("ShipmentId");
+  std::vector<Cond> final_state{
+      Cond("AgentId", "==", carrier->id()),
+      Cond("SimTime", "==", arrive.epoch_seconds())};
+  auto info = db.Query(StatePrefix() + "Info", &final_state);
+  ASSERT_EQ(1, info.rows.size());
+  using ShipmentTimes = std::map<int, int64_t>;
+  using ShipmentObjects = std::map<int, int>;
+  auto object_ids = info.GetVal<ShipmentObjects>("in_transit");
+  ASSERT_EQ(1, object_ids.count(shipment_id));
+  EXPECT_EQ(goods->obj_id(), object_ids.at(shipment_id));
+  auto departure_times = info.GetVal<ShipmentTimes>("depart_time");
+  ASSERT_EQ(1, departure_times.count(shipment_id));
+  EXPECT_EQ(depart.epoch_seconds(), departure_times.at(shipment_id));
+  auto orders = Events("Name", "Order");
+  ASSERT_EQ(1, orders.rows.size());
+  auto conversations = info.GetVal<ShipmentTimes>("conversation");
+  ASSERT_EQ(1, conversations.count(shipment_id));
+  EXPECT_EQ(orders.GetVal<int64_t>("Conversation"),
+            conversations.at(shipment_id));
+
+  auto cargo = db.Query("AgentStateInventories", &final_state);
+  ASSERT_EQ(1, cargo.rows.size());
+  EXPECT_EQ("in_transit", cargo.GetVal<std::string>("InventoryName"));
+  EXPECT_EQ(goods->state_id(), cargo.GetVal<int>("ResourceId"));
+}
+
+// An unknown carrier warns and the seller ships directly at order time.
+TEST_F(TransportTests, UnknownCarrierFallsBackToDirectDelivery) {
+  Start(kQuoteWindow);
+  buyer.stock.capacity(1);
+  buyer.Build(nullptr);
+  Seller seller(&ctx, kLowPricePerKg);
+  seller.carrier = kCarrierName;
+  seller.Build(nullptr);
+
+  const LogLevel previous_level = Logger::ReportLevel();
+  Logger::SetReportLevel(LEV_WARN);
+  testing::internal::CaptureStdout();
+  Run();
+  auto log = testing::internal::GetCapturedStdout();
+  Logger::SetReportLevel(previous_level);
+  EXPECT_NE(std::string::npos, log.find("No carrier named 'Truck'"));
+  EXPECT_DOUBLE_EQ(1, buyer.stock.quantity());
+  auto delivery = Events("Name", "Delivery");
+  ASSERT_EQ(1, delivery.rows.size());
+  EXPECT_EQ(seller.id(), delivery.GetVal<int>("FromAgent"));
+  EXPECT_EQ(ctx.end_time().epoch_seconds(), delivery.GetVal<int64_t>("Time"));
+  EXPECT_TRUE(Events("Name", "ConsignRequest").rows.empty());
+  EXPECT_EQ(0, db.Tables().count("Shipments"));
+}
+
+// A carrier must enter with a positive transit interval.
+TEST_F(TransportTests, RejectsZeroTransitTime) {
+  Start(kLongTtl);
+  LoadPrototype(Duration());
+  Agent* carrier = ctx.CreateAgent<Agent>(kCarrierName);
+  EXPECT_THROW(carrier->Build(nullptr), ValueError);
+  EXPECT_TRUE(ctx.SuppliersOf("carrier:Truck").empty());
 }
 
 // A firm offer to one buyer makes that stock unavailable to a competing RFQ.

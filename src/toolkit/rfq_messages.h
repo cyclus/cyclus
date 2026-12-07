@@ -51,8 +51,7 @@ struct Reject : MessageBody {
   Json::Value ToJson() const override;
 };
 
-/// In M6b the seller will send this to the Transport agent to hand over
-/// custody of goods addressed to the buyer. M6 ships by direct Delivery.
+/// Hands custody of goods addressed to the buyer from the seller to a carrier.
 struct ConsignRequest : MessageBody {
   /// Describes the goods, destination and original commercial terms.
   ConsignRequest(Material::Ptr material, Address deliver_to, AgentId seller,
