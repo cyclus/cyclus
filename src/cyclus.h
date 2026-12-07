@@ -63,7 +63,7 @@ extern "C" {
 #include "toolkit/building_manager.h"
 #endif
 // DES-DEMO DISCONNECTED: The legacy material policy APIs are out of the build.
-// Full implementation: expose the event-driven policies here.
+// Full implementation: port legacy callers to the RFQ policy interfaces.
 #include "toolkit/commodity.h"
 #include "toolkit/commodity_producer.h"
 #include "toolkit/commodity_producer_manager.h"
@@ -75,6 +75,8 @@ extern "C" {
 #include "toolkit/res_buf.h"
 #include "toolkit/res_manip.h"
 #include "toolkit/res_map.h"
+#include "toolkit/rfq_buy_policy.h"
+#include "toolkit/rfq_sell_policy.h"
 #include "toolkit/supply_demand_manager.h"
 #include "toolkit/symbolic_function_factories.h"
 #include "toolkit/symbolic_functions.h"
