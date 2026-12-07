@@ -1,6 +1,7 @@
 // Exercises the demo timer through live agent addresses, observers, and
 // database output. The test ports never dispatch their own messages.
 #include "event_test_helpers.h"
+#include "event_log_observer.h"
 #include "sqlite_back.h"
 #include "test_agents/test_facility.h"
 
@@ -92,10 +93,18 @@ TEST_F(EventKernelTests, EarlyStopRecordsCurrentInstant) {
   EXPECT_EQ(due.epoch_seconds(), snaps.GetVal<int64_t>("Time"));
   EXPECT_EQ((std::vector<EventClass>{EventClass::kAlarm}), trace.classes);
   EXPECT_EQ((std::vector<Time>{due}), trace.ends);
+  auto stats = db.Query("KernelStats", nullptr);
+  ASSERT_EQ(1, stats.rows.size());
+  EXPECT_EQ(1, stats.GetVal<int64_t>("EventsDispatched"));
 }
 
-// A sibling port cannot cancel an alarm, even with its exact sequence id.
+// Only a successful owner cancellation contributes to the alarm count.
 TEST_F(EventKernelTests, OnlyOwningPortCanCancel) {
+  // Replacing a pending kernel operation also cancels a queue entry.
+  // Set it past the horizon so the owner remains live throughout the run.
+  const Time after_end = ctx.end_time() + Duration::Seconds(1);
+  ctx.SchedDecom(&owner, after_end);
+  ctx.SchedDecom(&owner, after_end);
   AlarmId live = in.SetAlarm(Duration(), &KernelPort::Greet);
   out.CancelAlarm(live);
   AlarmId withdrawn = out.SetAlarm(Duration(), &KernelPort::Greet);
@@ -105,6 +114,19 @@ TEST_F(EventKernelTests, OnlyOwningPortCanCancel) {
   in.CancelAlarm(live);
   EXPECT_EQ(1, in.received);
   EXPECT_EQ(0, out.received);
+  rec.Flush();
+  auto stats = db.Query("KernelStats", nullptr);
+  ASSERT_EQ(1, stats.rows.size());
+  EXPECT_EQ(3, stats.GetVal<int64_t>("EventsDispatched"));
+  EXPECT_EQ(1, stats.GetVal<int64_t>("Alarms"));
+  EXPECT_EQ(1, stats.GetVal<int64_t>("Messages"));
+  EXPECT_EQ(0, stats.GetVal<int64_t>("Builds"));
+  EXPECT_EQ(0, stats.GetVal<int64_t>("Decoms"));
+  EXPECT_EQ(1, stats.GetVal<int64_t>("AlarmsCancelled"));
+  EXPECT_EQ(5, stats.GetVal<int64_t>("PeakQueueSize"));
+  EXPECT_DOUBLE_EQ(0.5, stats.GetVal<double>("PeakCancelledFraction"));
+  EXPECT_EQ(2, stats.GetVal<int64_t>("MaxEventsInOneInstant"));
+  EXPECT_EQ(0, stats.GetVal<int64_t>("Compactions"));
 }
 
 // Directory lookup is ordered and duplicate wiring is safe on repeated entry.
@@ -164,20 +186,46 @@ TEST_F(EventKernelTests, LeavingRemovesEveryPort) {
   EXPECT_TRUE(ctx.SuppliersOf("bread").empty());
   EXPECT_EQ((std::vector<EventClass>{EventClass::kDecom, EventClass::kSimEnd}),
             trace.classes);
+  rec.Flush();
+  auto stats = db.Query("KernelStats", nullptr);
+  EXPECT_EQ(2, stats.GetVal<int64_t>("AlarmsCancelled"));
 }
 
-// The kernel reports three distinct reasons that messages can go unhandled.
+// The observer logs the message envelope even when delivery fails.
 TEST_F(EventKernelTests, DeliveryOutcomes) {
+  EventLogObserver log(ctx);
+  timer.AddObserver(&log);
+  constexpr ConversationId kLargeConversation = 4'000'000'000;
   in.Send({kNoAgent, ""}, KernelGreeting{}, kNoConversation);
-  in.Send({owner.id(), "missing"}, KernelGreeting{}, kNoConversation);
+  in.Send({owner.id(), "missing"}, KernelGreeting{}, kLargeConversation);
   in.Send(owner.address(), KernelGreeting{}, kNoConversation);
   timer.RunSim();
   EXPECT_EQ((std::vector<std::string>{"undeliverable", "no_such_port",
                                       "unhandled", "ok"}), trace.outcomes);
+  rec.Flush();
+  auto rows = db.Query("EventLog", nullptr);
+  ASSERT_EQ(trace.outcomes.size(), rows.rows.size());
+  for (int row = 0; row < rows.rows.size(); ++row) {
+    EXPECT_EQ(trace.outcomes[row], rows.GetVal<std::string>("Outcome", row));
+  }
+  EXPECT_EQ("message", rows.GetVal<std::string>("Class", 1));
+  EXPECT_EQ(owner.id(), rows.GetVal<int>("FromAgent", 1));
+  EXPECT_EQ("in", rows.GetVal<std::string>("FromPort", 1));
+  EXPECT_EQ(owner.id(), rows.GetVal<int>("TargetAgent", 1));
+  EXPECT_EQ("missing", rows.GetVal<std::string>("TargetPort", 1));
+  EXPECT_EQ(kLargeConversation, rows.GetVal<int64_t>("Conversation", 1));
+  EXPECT_EQ("KernelGreeting", rows.GetVal<std::string>("Name", 1));
+  EXPECT_EQ("{}", rows.GetVal<std::string>("Payload", 1));
+  auto targets = db.Query("KernelStatsByAgent", nullptr);
+  ASSERT_EQ(1, targets.rows.size());
+  EXPECT_EQ(owner.id(), targets.GetVal<int>("AgentId"));
+  EXPECT_EQ(2, targets.GetVal<int64_t>("EventsTargeted"));
 }
 
-// A scheduled build at now deploys the prototype; lifetime counts dt units.
+// Scheduled lifecycle work logs kernel events and honors lifetime in dt units.
 TEST_F(EventKernelTests, ScheduledBuildAndLifetime) {
+  EventLogObserver log(ctx);
+  timer.AddObserver(&log);
   class FiniteFacility : public TestFacility {
    public:
     using TestFacility::TestFacility;
@@ -201,6 +249,16 @@ TEST_F(EventKernelTests, ScheduledBuildAndLifetime) {
   EXPECT_EQ((std::vector<EventClass>{EventClass::kBuild, EventClass::kSnapshot,
                                      EventClass::kDecom, EventClass::kSimEnd}),
             trace.classes);
+  auto rows = db.Query("EventLog", nullptr);
+  ASSERT_EQ(4, rows.rows.size());
+  EXPECT_EQ("build", rows.GetVal<std::string>("Class", 0));
+  EXPECT_EQ("{\"parent\":" + std::to_string(owner.id()) +
+                ",\"prototype\":\"finite\"}",
+            rows.GetVal<std::string>("Payload", 0));
+  EXPECT_EQ("snapshot", rows.GetVal<std::string>("Class", 1));
+  auto stats = db.Query("KernelStats", nullptr);
+  EXPECT_EQ(1, stats.GetVal<int64_t>("Builds"));
+  EXPECT_EQ(0, db.Tables().count("KernelStatsByAgent"));
 }
 
 // An agent entering at epoch second -1 is live and has a real entry time.

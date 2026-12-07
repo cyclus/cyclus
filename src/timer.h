@@ -3,9 +3,13 @@
 #ifndef CYCLUS_SRC_TIMER_H_
 #define CYCLUS_SRC_TIMER_H_
 
+#include <optional>
+
 #include "context.h"
+#include "event_log_observer.h"
 #include "event_observer.h"
 #include "event_queue.h"
+#include "kernel_stats.h"
 
 namespace cyclus {
 
@@ -66,10 +70,12 @@ class Timer : public EventScheduler {
   bool kill_requested_ = false;
   bool run_started_ = false;
   EventQueue queue_;
+  KernelStats stats_;
   // Group by agent for bulk removal. Each live id also remembers its port
   // so two policies within an agent cannot cancel each other's alarms.
   std::map<AgentId, std::map<AlarmId, std::string>> owned_alarms_;
   std::map<AgentId, Seq> decommissions_;
+  std::optional<EventLogObserver> event_log_;
   std::vector<EventObserver*> observers_;
 };
 

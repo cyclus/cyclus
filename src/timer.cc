@@ -75,6 +75,9 @@ void Timer::Initialize(Context* ctx, SimInfo si) {
   end_ = Deadline(start_, Duration::Seconds(si.dt) * si.duration);
   now_ = start_;
   ctx_ = ctx;
+  if (si.event_log) {
+    AddObserver(&event_log_.emplace(*ctx_));
+  }
   ScheduleOp(end_, EventClass::kSimEnd, {KernelOp::Kind::kSimEnd});
 }
 
@@ -128,6 +131,7 @@ void Timer::CancelAlarm(const Address& owner, AlarmId id) {
   auto alarm = agent->second.find(id);
   if (alarm != agent->second.end() && alarm->second == owner.port) {
     queue_.Cancel(id);
+    stats_.CountAlarmCancellation();
     agent->second.erase(alarm);
   }
 }
@@ -137,6 +141,7 @@ void Timer::ForgetAgent(AgentId id) {
   if (alarms != owned_alarms_.end()) {
     for (const auto& entry : alarms->second) {
       queue_.Cancel(entry.first);
+      stats_.CountAlarmCancellation();
     }
     owned_alarms_.erase(alarms);
   }
@@ -259,6 +264,7 @@ void Timer::RunSim() {
       throw StateError(msg.str());
     }
     std::string outcome = Dispatch(*event);
+    stats_.CountDispatch(*event, count);
     for (EventObserver* observer : observers_) {
       observer->OnDispatch(*event, now_, outcome);
     }
@@ -274,6 +280,7 @@ void Timer::RunSim() {
   for (EventObserver* observer : observers_) {
     observer->OnRunEnd(now_);
   }
+  stats_.Record(*ctx_, queue_.stats());
   SimInit::Snapshot(ctx_);
 }
 

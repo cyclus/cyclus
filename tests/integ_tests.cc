@@ -104,6 +104,11 @@ class EventStartupTests : public ::testing::Test {
 TEST_F(EventStartupTests, IdleReachesHorizon) {
   ASSERT_EQ(0, RunCli("des_idle.xml"));
   SqliteBack back(output.string());
+  EXPECT_EQ(0, back.Tables().count("EventLog"));
+  auto stats = back.Query("KernelStats", nullptr);
+  ASSERT_EQ(1, stats.rows.size());
+  EXPECT_EQ(1, stats.GetVal<int64_t>("EventsDispatched"));
+  EXPECT_EQ(0, back.Tables().count("KernelStatsByAgent"));
   const Time start = Time::FromDate(2040, 1, 1);
   const Time end = start + Duration::Minutes(2);
 
@@ -130,7 +135,7 @@ TEST_F(EventStartupTests, IdleReachesHorizon) {
   EXPECT_EQ(1, ids.GetVal<int64_t>("NextId"));
 }
 
-// Running the loader's live timer preserves the first alarm across startup.
+// The live timer preserves the first alarm and logs its dispatch and exit.
 TEST_F(EventStartupTests, BuildAlarmFiresOnceAndDecommissions) {
   ASSERT_EQ(0, RunCli("des_first_alarm.xml"));
   SqliteBack back(output.string());
@@ -142,6 +147,41 @@ TEST_F(EventStartupTests, BuildAlarmFiresOnceAndDecommissions) {
   ASSERT_EQ(1, exits.rows.size());
   EXPECT_EQ(fired.GetVal<int>("AgentId"), exits.GetVal<int>("AgentId"));
   EXPECT_EQ(due.epoch_seconds(), exits.GetVal<int64_t>("ExitTime"));
+
+  auto log = back.Query("EventLog", nullptr);
+  ASSERT_EQ(3, log.rows.size());
+  EXPECT_EQ(INT64, back.ColumnTypes("EventLog").at("Time"));
+  EXPECT_EQ(INT64, back.ColumnTypes("EventLog").at("Seq"));
+  EXPECT_EQ(INT64, back.ColumnTypes("EventLog").at("Conversation"));
+  EXPECT_EQ("alarm", log.GetVal<std::string>("Class", 0));
+  EXPECT_EQ("decom", log.GetVal<std::string>("Class", 1));
+  EXPECT_EQ("sim_end", log.GetVal<std::string>("Class", 2));
+  EXPECT_EQ("TestAlarmFacility::Finish", log.GetVal<std::string>("Name", 0));
+  EXPECT_EQ("[]", log.GetVal<std::string>("Payload", 0));
+  const AgentId agent = fired.GetVal<int>("AgentId");
+  EXPECT_EQ(agent, log.GetVal<int>("TargetAgent", 0));
+  EXPECT_EQ(kNoAgent, log.GetVal<int>("TargetAgent", 1));
+  EXPECT_EQ(kNoAgent, log.GetVal<int>("FromAgent", 0));
+  EXPECT_EQ(kNoConversation, log.GetVal<int64_t>("Conversation", 0));
+  EXPECT_EQ("{\"agent\":" + std::to_string(agent) + "}",
+            log.GetVal<std::string>("Payload", 1));
+  EXPECT_EQ(due.epoch_seconds(), log.GetVal<int64_t>("Time", 0));
+  EXPECT_EQ(due.epoch_seconds(), log.GetVal<int64_t>("Time", 1));
+  EXPECT_EQ(0, log.GetVal<int64_t>("Seq", 2));
+  for (int row = 0; row < log.rows.size(); ++row) {
+    EXPECT_EQ("ok", log.GetVal<std::string>("Outcome", row));
+  }
+
+  auto stats = back.Query("KernelStats", nullptr);
+  ASSERT_EQ(1, stats.rows.size());
+  EXPECT_EQ(3, stats.GetVal<int64_t>("EventsDispatched"));
+  EXPECT_EQ(1, stats.GetVal<int64_t>("Alarms"));
+  EXPECT_EQ(1, stats.GetVal<int64_t>("Decoms"));
+  EXPECT_EQ(2, stats.GetVal<int64_t>("MaxEventsInOneInstant"));
+  auto targets = back.Query("KernelStatsByAgent", nullptr);
+  ASSERT_EQ(1, targets.rows.size());
+  EXPECT_EQ(agent, targets.GetVal<int>("AgentId"));
+  EXPECT_EQ(1, targets.GetVal<int64_t>("EventsTargeted"));
 }
 
 // DES-DEMO DISCONNECTED: These XML scenarios load legacy facility modules.

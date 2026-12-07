@@ -499,6 +499,7 @@ void XMLFileLoader::LoadControlParams() {
   si.explicit_inventory = OptionalQuery<bool>(qe, "explicit_inventory", false);
   si.explicit_inventory_compact =
       OptionalQuery<bool>(qe, "explicit_inventory_compact", false);
+  si.event_log = OptionalQuery<bool>(qe, "event_log", false);
 
   // get time step duration
   si.dt = OptionalQuery<int>(qe, "dt", kDefaultTimeStepDur);

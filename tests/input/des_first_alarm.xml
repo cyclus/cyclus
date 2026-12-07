@@ -1,4 +1,4 @@
-<!-- M4b CLI input. A date beyond 2038 exercises INT64 database edges. -->
+<!-- DES startup and recording probe. A date beyond 2038 exercises INT64. -->
 <simulation>
   <control>
     <duration>2</duration>
@@ -6,6 +6,7 @@
     <startyear>2040</startyear>
     <dt>60</dt>
     <decay>never</decay>
+    <event_log>true</event_log>
   </control>
   <archetypes>
     <spec><path>tests</path><name>TestAlarmFacility</name></spec>

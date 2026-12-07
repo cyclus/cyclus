@@ -131,6 +131,9 @@ class SimInfo {
   /// Composition-object and/or reference).
   bool explicit_inventory_compact;
 
+  /// Record one EventLog row per dispatched event when enabled.
+  bool event_log = false;
+
   /// Seed for random number generator
   uint64_t seed;
 
