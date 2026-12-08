@@ -46,6 +46,9 @@ class EventQueue {
   void Cancel(Seq seq);
   /// Returns the sequence to save with the simulation counters.
   Seq next_seq() const { return next_seq_; }
+  /// Returns live entries in dispatch-key order without changing the queue.
+  /// The returned pointers are valid only until the queue is modified.
+  std::vector<const Event*> LiveEvents() const;
   /// Returns cumulative counters, including peaks observed before compaction.
   const EventQueueStats& stats() const { return stats_; }
 

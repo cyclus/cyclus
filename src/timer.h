@@ -54,6 +54,7 @@ class Timer : public EventScheduler {
 
  private:
   friend class Context;
+  friend class SimInit;
   /// Cancels a departing agent's alarms on every port and its pending decom.
   void ForgetAgent(AgentId agent);
   /// Resolves the address at delivery time. Returns the outcome for observers.
@@ -70,6 +71,8 @@ class Timer : public EventScheduler {
   bool kill_requested_ = false;
   bool run_started_ = false;
   EventQueue queue_;
+  // Checkpoint IDs are local to one simulation, even at the same clock time.
+  int64_t next_snapshot_id_ = 0;
   KernelStats stats_;
   // Group by agent for bulk removal. Each live id also remembers its port
   // so two policies within an agent cannot cancel each other's alarms.

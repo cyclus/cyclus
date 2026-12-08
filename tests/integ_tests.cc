@@ -142,6 +142,14 @@ TEST_F(EventStartupTests, IdleReachesHorizon) {
   auto ids = back.Query("NextIds", &at_end);
   ASSERT_EQ(1, ids.rows.size());
   EXPECT_EQ(1, ids.GetVal<int64_t>("NextId"));
+
+  // The initial checkpoint contains SimEnd. The empty final one has no rows.
+  auto pending = back.Query("EventQueueSnapshot", nullptr);
+  ASSERT_EQ(1, pending.rows.size());
+  EXPECT_EQ(snapshots.GetVal<int64_t>("SnapshotId", 0),
+            pending.GetVal<int64_t>("SnapshotId"));
+  EXPECT_EQ("sim_end", pending.GetVal<std::string>("Class"));
+  EXPECT_EQ(end.epoch_seconds(), pending.GetVal<int64_t>("Time"));
 }
 
 // The live timer preserves the first alarm and logs its dispatch and exit.
@@ -259,6 +267,9 @@ TEST_F(ToastDemoTests, RepeatedRunsMatch) {
   const std::map<std::string, std::string> columns{
       {"EventLog", "Time, Seq, Class, TargetAgent, TargetPort, Name, FromAgent, "
                    "FromPort, Conversation, Payload, Outcome"},
+      {"EventQueueSnapshot", "SnapshotId, Time, Seq, Class, Kind, TargetAgent, "
+                             "TargetPort, Name, FromAgent, FromPort, "
+                             "Conversation, Payload"},
       {"Transactions", "TransactionId, SenderId, ReceiverId, ResourceId, "
                        "Commodity, Time, UnitCost, UnitCostMod, ArcCost"},
   };
@@ -272,6 +283,24 @@ TEST_F(ToastDemoTests, RepeatedRunsMatch) {
     EXPECT_EQ(no_differences, db.Query(first + " EXCEPT " + again + " LIMIT 1"));
     EXPECT_EQ(no_differences, db.Query(again + " EXCEPT " + first + " LIMIT 1"));
   }
+}
+
+// Normal completion preserves future work that the horizon did not dispatch.
+TEST_F(ToastDemoTests, FinalCheckpointPreservesFutureWork) {
+  ASSERT_EQ(0, RunCli("des_demo_toast.xml"));
+  SqliteDb db(output.string(), true);
+  EXPECT_EQ((std::vector<StrList>{{"3600", "alarm", "BreadBag", "[]"}}),
+            db.Query("SELECT q.Time - s.Time, q.Kind, a.Prototype, q.Payload "
+                     "FROM EventQueueSnapshot q JOIN Snapshots s "
+                     "USING (SimId, SnapshotId) "
+                     "JOIN AgentEntry a ON a.AgentId = q.TargetAgent "
+                     "WHERE s.Time = (SELECT EndTime FROM Finish) "
+                     "AND q.Name = 'Source::Produce'"));
+  EXPECT_TRUE(db.Query("SELECT q.Seq FROM EventQueueSnapshot q "
+                       "JOIN Snapshots s USING (SimId, SnapshotId) "
+                       "WHERE s.Time = (SELECT EndTime FROM Finish) "
+                       "AND (q.Time <= s.Time OR q.Seq IN "
+                       "(SELECT Seq FROM EventLog))").empty());
 }
 
 // DES-DEMO DISCONNECTED: These XML scenarios load legacy facility modules.

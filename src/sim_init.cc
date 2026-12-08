@@ -1,5 +1,8 @@
 #include "sim_init.h"
 
+#include <limits>
+
+#include "event_record.h"
 #include "timer.h"
 #include "platform.h"
 #include "region.h"
@@ -19,7 +22,17 @@ void SimInit::Init(Recorder* r, QueryableBackend* b) {
 }
 
 void SimInit::Restart(QueryableBackend* b, boost::uuids::uuid sim_id, Time t) {
-  throw StateError("Restart is not implemented in DES demo");
+  LoadEventQueue();
+}
+
+void SimInit::LoadEventQueue() {
+  // DES-DEMO DISCONNECTED: Reading and restoring the live event queue.
+  // Full implementation: select a checkpoint and restore its clock, agents,
+  // resources and counters. Wire ports through EnterNotify. Rebuild alarms
+  // and messages through their registries, resolving material state IDs.
+  // Rebuild kernel operations and reinstall the original keys along with
+  // the alarm ownership and pending decommission indexes.
+  throw StateError("Event queue restoration is not implemented in DES demo");
 }
 
 void SimInit::Branch(QueryableBackend* b, boost::uuids::uuid prev_sim_id, Time t,
@@ -29,7 +42,15 @@ void SimInit::Branch(QueryableBackend* b, boost::uuids::uuid prev_sim_id, Time t
 
 void SimInit::Snapshot(Context* ctx) {
   const int64_t now = ctx->time().epoch_seconds();
-  ctx->NewDatum("Snapshots")->AddVal("Time", now)->Record();
+  Timer& timer = *ctx->ti_;
+  if (timer.next_snapshot_id_ == std::numeric_limits<int64_t>::max()) {
+    throw StateError("Snapshot sequence exhausted");
+  }
+  const int64_t snapshot_id = timer.next_snapshot_id_++;
+  ctx->NewDatum("Snapshots")
+      ->AddVal("SnapshotId", snapshot_id)
+      ->AddVal("Time", now)
+      ->Record();
 
   // Only deployed agents have live state. Walking the id index also makes
   // snapshot rows reproducible across processes with different addresses.
@@ -39,8 +60,9 @@ void SimInit::Snapshot(Context* ctx) {
 
   // A database column has one type across all rows. The event sequence and
   // conversation id require INT64, so widen the older counters at this edge.
-  auto save_id = [ctx, now](const std::string& name, int64_t next) {
+  auto save_id = [ctx, now, snapshot_id](const std::string& name, int64_t next) {
     ctx->NewDatum("NextIds")
+        ->AddVal("SnapshotId", snapshot_id)
         ->AddVal("Time", now)
         ->AddVal("Object", name)
         ->AddVal("NextId", next)
@@ -53,7 +75,13 @@ void SimInit::Snapshot(Context* ctx) {
   save_id("ResourceObj", Resource::nextobj_id_);
   save_id("Product", Product::next_qualid_);
   save_id("Conversation", ctx->conversation_id_);
-  save_id("EventSeq", ctx->ti_->next_seq());
+  save_id("EventSeq", timer.next_seq());
+
+  for (const Event* event : timer.queue_.LiveEvents()) {
+    // The queue row stores the event's due time. The checkpoint clock is
+    // recorded separately in Snapshots under the same SnapshotId.
+    NewEventDatum(*ctx, *event, event->key.time, snapshot_id)->Record();
+  }
 }
 
 void SimInit::SnapAgent(Agent* m) {

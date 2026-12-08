@@ -81,6 +81,24 @@ std::optional<Event> EventQueue::PopNext() {
   return event;
 }
 
+std::vector<const Event*> EventQueue::LiveEvents() const {
+  // Heap storage is only partly ordered and may still hold cancelled events.
+  // Sort pointers so the snapshot preserves dispatch order without moving
+  // alarms or changing the queue's state and statistics.
+  std::vector<const Event*> events;
+  events.reserve(live_.size());
+  for (const Event& event : heap_) {
+    if (live_.count(event.key.seq) != 0) {
+      events.push_back(&event);
+    }
+  }
+  std::sort(events.begin(), events.end(),
+            [](const Event* left, const Event* right) {
+              return left->key < right->key;
+            });
+  return events;
+}
+
 void EventQueue::UpdatePeakFraction() {
   if (!heap_.empty()) {
     double fraction = static_cast<double>(cancelled_.size()) / heap_.size();

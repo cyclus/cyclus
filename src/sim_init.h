@@ -46,6 +46,9 @@ class SimInit {
   static Product::Ptr BuildProduct(QueryableBackend* b, int resid);
 
  private:
+  /// Throws until checkpoint and event restoration are implemented.
+  void LoadEventQueue();
+
   static Resource::Ptr LoadResource(Context* ctx, QueryableBackend* b,
                                     int resid);
   static Material::Ptr LoadMaterial(Context* ctx, QueryableBackend* b,

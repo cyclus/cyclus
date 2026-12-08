@@ -2,6 +2,7 @@
 // database output. The test ports never dispatch their own messages.
 #include "event_test_helpers.h"
 #include "event_log_observer.h"
+#include "sim_init.h"
 #include "sqlite_back.h"
 #include "test_agents/test_facility.h"
 
@@ -96,6 +97,75 @@ TEST_F(EventKernelTests, EarlyStopRecordsCurrentInstant) {
   auto stats = db.Query("KernelStats", nullptr);
   ASSERT_EQ(1, stats.rows.size());
   EXPECT_EQ(1, stats.GetVal<int64_t>("EventsDispatched"));
+}
+
+// Two checkpoints at one instant preserve distinct views of the live queue.
+TEST_F(EventKernelTests, CheckpointsKeepLiveEventsAndCounters) {
+  const Time start = ctx.time();
+  const Time end = ctx.end_time();
+  const ConversationId conversation = ctx.NextConversationId();
+  in.Send(out.address(), KernelGreeting{}, conversation);
+  const AlarmId withdrawn = in.SetAlarm(Duration(), &KernelPort::Greet);
+  in.CancelAlarm(withdrawn);
+  const AlarmId stop = in.SetAlarm(Duration(), &KernelPort::Stop);
+  ctx.SchedBuild(&owner, "pending", end);
+  ctx.SchedDecom(&owner, end);
+  SimInit::Snapshot(&ctx);
+  timer.RunSim();
+  rec.Flush();
+
+  auto snapshots = db.Query("Snapshots", nullptr);
+  ASSERT_EQ(2, snapshots.rows.size());
+  const auto initial = snapshots.GetVal<int64_t>("SnapshotId", 0);
+  const auto final = snapshots.GetVal<int64_t>("SnapshotId", 1);
+  EXPECT_NE(initial, final);
+  EXPECT_EQ(start.epoch_seconds(), snapshots.GetVal<int64_t>("Time", 0));
+  EXPECT_EQ(start.epoch_seconds(), snapshots.GetVal<int64_t>("Time", 1));
+
+  std::vector<Cond> at_initial{Cond("SnapshotId", "==", initial)};
+  auto before = db.Query("EventQueueSnapshot", &at_initial);
+  constexpr int kInitialEventCount = 5;
+  ASSERT_EQ(kInitialEventCount, before.rows.size());
+  EXPECT_EQ(stop, before.GetVal<int64_t>("Seq"));
+  EXPECT_EQ("alarm", before.GetVal<std::string>("Kind"));
+  EXPECT_EQ("KernelPort::Stop", before.GetVal<std::string>("Name"));
+  EXPECT_EQ("[]", before.GetVal<std::string>("Payload"));
+
+  std::vector<Cond> at_final{Cond("SnapshotId", "==", final)};
+  auto pending = db.Query("EventQueueSnapshot", &at_final);
+  const std::vector<std::string> classes{"message", "build", "decom", "sim_end"};
+  ASSERT_EQ(classes.size(), pending.rows.size());
+  for (int row = 0; row < classes.size(); ++row) {
+    EXPECT_EQ(classes[row], pending.GetVal<std::string>("Class", row));
+    EXPECT_EQ(row == 0 ? start.epoch_seconds() : end.epoch_seconds(),
+              pending.GetVal<int64_t>("Time", row));
+  }
+  EXPECT_EQ("message", pending.GetVal<std::string>("Kind"));
+  EXPECT_EQ("KernelGreeting", pending.GetVal<std::string>("Name"));
+  EXPECT_EQ(owner.id(), pending.GetVal<int>("TargetAgent"));
+  EXPECT_EQ("out", pending.GetVal<std::string>("TargetPort"));
+  EXPECT_EQ(owner.id(), pending.GetVal<int>("FromAgent"));
+  EXPECT_EQ("in", pending.GetVal<std::string>("FromPort"));
+  EXPECT_EQ(conversation, pending.GetVal<int64_t>("Conversation"));
+  EXPECT_EQ("{}", pending.GetVal<std::string>("Payload"));
+  constexpr int kBuildRow = 1;
+  constexpr int kDecomRow = 2;
+  EXPECT_EQ("kernel", pending.GetVal<std::string>("Kind", kBuildRow));
+  EXPECT_EQ("{\"parent\":" + std::to_string(owner.id()) +
+                ",\"prototype\":\"pending\"}",
+            pending.GetVal<std::string>("Payload", kBuildRow));
+  EXPECT_EQ("{\"agent\":" + std::to_string(owner.id()) + "}",
+            pending.GetVal<std::string>("Payload", kDecomRow));
+  EXPECT_EQ(0, out.received);
+
+  at_final.emplace_back("Object", "==", std::string("Conversation"));
+  auto conversations = db.Query("NextIds", &at_final);
+  ASSERT_EQ(1, conversations.rows.size());
+  EXPECT_EQ(conversation + 1, conversations.GetVal<int64_t>("NextId"));
+  at_final.back() = Cond("Object", "==", std::string("EventSeq"));
+  auto sequences = db.Query("NextIds", &at_final);
+  ASSERT_EQ(1, sequences.rows.size());
+  EXPECT_EQ(timer.next_seq(), sequences.GetVal<int64_t>("NextId"));
 }
 
 // Only a successful owner cancellation contributes to the alarm count.
