@@ -73,9 +73,9 @@ template <class T> class ExchangeManager {
       for (it2 = reqs.begin(); it2 != reqs.end(); ++it2) {
         Request<T>* r = *it2;
         std::stringstream ss;
-        ss << ctx_->time() << "_" << r;
+        ss << ctx_->time().epoch_seconds() << "_" << r;
         ctx_->NewDatum("DebugRequests")
-            ->AddVal("Time", ctx_->time())
+            ->AddVal("Time", ctx_->time().epoch_seconds())
             ->AddVal("ReqId", ss.str())
             ->AddVal("RequesterID", r->requester()->manager()->id())
             ->AddVal("Commodity", r->commodity())
@@ -96,7 +96,7 @@ template <class T> class ExchangeManager {
         Bid<T>* b = *it4;
         Request<T>* r = b->request();
         std::stringstream ss;
-        ss << ctx_->time() << "_" << b->request();
+        ss << ctx_->time().epoch_seconds() << "_" << b->request();
         ctx_->NewDatum("DebugBids")
             ->AddVal("ReqId", ss.str())
             ->AddVal("BidderId", b->bidder()->manager()->id())

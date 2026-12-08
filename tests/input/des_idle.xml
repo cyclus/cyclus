@@ -1,0 +1,31 @@
+<!-- M4b CLI input. A date beyond 2038 exercises INT64 database edges. -->
+<simulation>
+  <control>
+    <duration>2</duration>
+    <startmonth>1</startmonth>
+    <startyear>2040</startyear>
+    <dt>60</dt>
+    <decay>never</decay>
+  </control>
+  <archetypes>
+    <spec><path>tests</path><name>TestAlarmFacility</name></spec>
+    <spec><lib>agents</lib><name>NullRegion</name></spec>
+    <spec><lib>agents</lib><name>NullInst</name></spec>
+  </archetypes>
+  <facility>
+    <name>Probe</name>
+    <config><TestAlarmFacility/></config>
+  </facility>
+  <region>
+    <name>Region</name>
+    <config><NullRegion/></config>
+    <institution>
+      <name>Institution</name>
+      <config><NullInst/></config>
+    </institution>
+  </region>
+  <recipe>
+    <name>Carbon</name><basis>mass</basis>
+    <nuclide><id>C12</id><comp>1</comp></nuclide>
+  </recipe>
+</simulation>

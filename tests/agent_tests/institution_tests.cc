@@ -5,16 +5,8 @@
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(InstitutionTests);
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-TEST_P(InstitutionTests, Tick) {
-  int time = 1;
-  EXPECT_NO_THROW(institution_->Tick());
-}
-
-// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-TEST_P(InstitutionTests, Tock) {
-  int time = 1;
-  EXPECT_NO_THROW(institution_->Tock());
-}
+// DES-DEMO DISCONNECTED: Removed the Institution Tick/Tock smoke tests.
+// Full implementation: test time-dependent behavior through scheduled events.
 
 TEST_P(InstitutionTests, Entity) {
   Json::Value a = institution_->annotations();

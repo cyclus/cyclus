@@ -19,68 +19,35 @@ namespace cyclus {
 class FakeContext: public Context {
  public:
   FakeContext(cyclus::Timer* ti, cyclus::Recorder* rec)
-      : cyclus::Context(ti, rec),
-        t_(0) {}
+      : cyclus::Context(ti, rec) {}
 
-  virtual int time() { return t_; }
-  virtual void time(int t) { t_ = t; }
+  Time time() override { return now_; }
+  void time(Time t) { now_ = t; }
 
  private:
-  int t_;
+  Time now_ = Time::FromEpochSeconds(0);
 };
 
 class TestContext {
  public:
   TestContext() {
     ctx_ = new FakeContext(&ti_, &rec_);
-    trader_ = new TestFacility(ctx_);
-    mat_ = get_mat();
+    // DES-DEMO DISCONNECTED: The shared fixture no longer creates a DRE trader.
+    // Full implementation: give market tests their own trading counterparties.
   }
 
   ~TestContext() {
-    std::vector<Bid<Material>*>::iterator bit;
-    for (bit = bids_.begin(); bit != bids_.end(); ++bit) {
-      delete *bit;
-    }
-    std::vector<Request<Material>*>::iterator rit;
-    for (rit = reqs_.begin(); rit != reqs_.end(); ++rit) {
-      delete *rit;
-    }
-    delete trader_;
     delete ctx_;
-  }
-
-  Request<Material>* NewReq(TestFacility* trader = NULL,
-                            std::string commod = "") {
-    trader = (trader == NULL) ? trader_ : trader;
-    Request<Material>* req = Request<Material>::Create(mat_, trader, commod);
-    reqs_.push_back(req);
-    return req;
-  }
-
-  Bid<Material>* NewBid(Request<Material>* req = NULL,
-                        TestFacility* trader = NULL) {
-    trader = (trader == NULL) ? trader_ : trader;
-    req = (req == NULL) ? NewReq(trader) : req;
-    Bid<Material>* bid = Bid<Material>::Create(req, mat_, trader);
-    bids_.push_back(bid);
-    return bid;
   }
 
   FakeContext* get() {return ctx_;}
   Timer* timer() {return &ti_;}
   Recorder* recorder() {return &rec_;}
-  TestFacility* trader() {return trader_;}
-  Material::Ptr mat() {return mat_;}
 
  private:
   Timer ti_;
   Recorder rec_;
   FakeContext* ctx_;
-  TestFacility* trader_;
-  Material::Ptr mat_;
-  std::vector<Request<Material>*> reqs_;
-  std::vector<Bid<Material>*> bids_;
 };
 
 }  // namespace cyclus

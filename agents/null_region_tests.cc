@@ -43,18 +43,8 @@ TEST_F(NullRegionTest, ReceiveMessage) {
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-TEST_F(NullRegionTest, Tick) {
-  int time = 1;
-  EXPECT_NO_THROW(src_region_->Tick());
-  // Test NullRegion specific behaviors of the handleTick function here
-}
-
-// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-TEST_F(NullRegionTest, Tock) {
-  int time = 1;
-  EXPECT_NO_THROW(src_region_->Tick());
-  // Test NullRegion specific behaviors of the handleTock function here
-}
+// DES-DEMO DISCONNECTED: Removed the NullRegion Tick/Tock smoke tests.
+// Full implementation: test time-dependent behavior through scheduled events.
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 cyclus::Agent* NullRegionConstructor(cyclus::Context* ctx) {

@@ -1,0 +1,123 @@
+<!-- M7 DES demo. Bread travels by truck to a toaster, and a courier brings
+     the finished toast to a plate. All event times are in seconds. -->
+<simulation>
+  <control>
+    <!-- Start at midnight UTC on January 1, 2026. -->
+    <startyear>2026</startyear>
+    <startmonth>1</startmonth>
+    <!-- Three days of 86400 seconds set the run horizon. -->
+    <duration>3</duration>
+    <dt>86400</dt>
+    <!-- Keep the recipe fixed and record each dispatched event. -->
+    <decay>never</decay>
+    <event_log>true</event_log>
+  </control>
+  <archetypes>
+    <spec><lib>agents</lib><name>NullRegion</name></spec>
+    <spec><lib>agents</lib><name>NullInst</name></spec>
+    <spec><lib>agents</lib><name>Source</name></spec>
+    <spec><lib>agents</lib><name>Transport</name></spec>
+    <spec><lib>agents</lib><name>Storage</name></spec>
+    <spec><lib>agents</lib><name>Sink</name></spec>
+  </archetypes>
+  <facility>
+    <name>BreadBag</name>
+    <config>
+      <Source>
+        <!-- Sell bread made from the named recipe. -->
+        <outcommod>bread</outcommod>
+        <recipe_name>bread</recipe_name>
+        <!-- Produce up to 1 kg each hour, holding up to 5 kg. -->
+        <batch_size>1</batch_size>
+        <production_period>3600</production_period>
+        <inventory_capacity>5</inventory_capacity>
+        <!-- Ask 2 per kg and ship via the Truck prototype. -->
+        <unit_cost>2.0</unit_cost>
+        <carrier>Truck</carrier>
+        <!-- Sellers' offer_ttl must exceed buyers' quote_window. Expiry
+             alarms run before same-time order messages can be delivered. -->
+        <offer_ttl>600</offer_ttl>
+      </Source>
+    </config>
+  </facility>
+  <facility>
+    <name>Truck</name>
+    <config>
+      <Transport>
+        <!-- Bread spends 30 minutes in transit to the Toaster. -->
+        <transit_time>1800</transit_time>
+      </Transport>
+    </config>
+  </facility>
+  <facility>
+    <name>Toaster</name>
+    <config>
+      <Storage>
+        <!-- Buy bread and sell it as toast after 5 minutes of processing. -->
+        <incommod>bread</incommod>
+        <outcommod>toast</outcommod>
+        <residence_time>300</residence_time>
+        <!-- Hold up to 2 kg in processing and on order combined. -->
+        <processing_capacity>2</processing_capacity>
+        <!-- Ask for up to 1 kg per round, collect quotes for 60 seconds,
+             and wait 600 seconds before retrying an unsuccessful round. -->
+        <max_per_round>1</max_per_round>
+        <quote_window>60</quote_window>
+        <retry_delay>600</retry_delay>
+        <!-- Ask 3 per kg. Reserve the offer for 600 seconds, longer than
+             the Plate's quote window, and ship via the Courier prototype. -->
+        <unit_cost>3.0</unit_cost>
+        <offer_ttl>600</offer_ttl>
+        <carrier>Courier</carrier>
+      </Storage>
+    </config>
+  </facility>
+  <facility>
+    <name>Courier</name>
+    <config>
+      <Transport>
+        <!-- Toast spends 15 minutes in transit to the Plate. -->
+        <transit_time>900</transit_time>
+      </Transport>
+    </config>
+  </facility>
+  <facility>
+    <name>Plate</name>
+    <config>
+      <Sink>
+        <!-- Buy toast and hold up to 1000 kg, including outstanding orders. -->
+        <incommod>toast</incommod>
+        <capacity>1000</capacity>
+        <!-- Ask for up to 1 kg, collect quotes for 60 seconds, and wait
+             600 seconds before retrying an unsuccessful round. -->
+        <max_per_round>1</max_per_round>
+        <quote_window>60</quote_window>
+        <retry_delay>600</retry_delay>
+      </Sink>
+    </config>
+  </facility>
+  <region>
+    <name>Region</name>
+    <config><NullRegion/></config>
+    <institution>
+      <name>Institution</name>
+      <initialfacilitylist>
+        <!-- Deploy one instance of each facility at the start. -->
+        <entry><prototype>BreadBag</prototype><number>1</number></entry>
+        <entry><prototype>Truck</prototype><number>1</number></entry>
+        <entry><prototype>Toaster</prototype><number>1</number></entry>
+        <entry><prototype>Courier</prototype><number>1</number></entry>
+        <entry><prototype>Plate</prototype><number>1</number></entry>
+      </initialfacilitylist>
+      <config><NullInst/></config>
+    </institution>
+  </region>
+  <recipe>
+    <!-- A simple composition by mass, shared by bread and toast. -->
+    <name>bread</name>
+    <basis>mass</basis>
+    <nuclide><id>C12</id><comp>0.5</comp></nuclide>
+    <nuclide><id>H1</id><comp>0.3</comp></nuclide>
+    <nuclide><id>O16</id><comp>0.2</comp></nuclide>
+  </recipe>
+</simulation>

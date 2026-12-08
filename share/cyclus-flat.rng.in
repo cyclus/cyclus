@@ -62,6 +62,12 @@
             <data type="boolean"/> </element>
         </optional>
         <optional>
+          <element name="event_log">
+            <a:documentation>Record one row per dispatched event in EventLog. Default: false.</a:documentation>
+            <data type="boolean"/>
+          </element>
+        </optional>
+        <optional>
             <element name="tolerance_generic">
               <a:documentation>Value used as tolerance when comparing two generic floating point numbers. (Default: 1e-06)</a:documentation>
               <data type="double"/></element>

@@ -1,0 +1,43 @@
+<!-- M2 input for verifying that cycpp carries an XML value and a default
+     through initialization and the final database snapshot. -->
+<simulation>
+  <control>
+    <duration>1</duration>
+    <startmonth>1</startmonth>
+    <startyear>2000</startyear>
+  </control>
+
+  <archetypes>
+    <spec><path>tests</path><name>TestInt64Facility</name></spec>
+    <spec><lib>agents</lib><name>NullRegion</name></spec>
+    <spec><lib>agents</lib><name>NullInst</name></spec>
+  </archetypes>
+
+  <facility>
+    <name>Int64State</name>
+    <config>
+      <TestInt64Facility>
+        <epoch_seconds> 4000000000 </epoch_seconds>
+      </TestInt64Facility>
+    </config>
+  </facility>
+
+  <region>
+    <name>Region</name>
+    <config><NullRegion/></config>
+    <institution>
+      <name>Institution</name>
+      <initialfacilitylist>
+        <entry><prototype>Int64State</prototype><number>1</number></entry>
+      </initialfacilitylist>
+      <config><NullInst/></config>
+    </institution>
+  </region>
+
+  <!-- The simulation schema requires a recipe even for this idle facility. -->
+  <recipe>
+    <name>Carbon</name>
+    <basis>mass</basis>
+    <nuclide><id>C12</id><comp>1</comp></nuclide>
+  </recipe>
+</simulation>

@@ -28,7 +28,7 @@ void Agent::InitFrom(Agent* m) {
 std::string Agent::InformErrorMsg(std::string msg) {
   std::stringstream ret;
   ret << "A(n) " << spec_ << " named " << prototype_ << " at time "
-      << context()->time() << " received the following error:\n"
+      << context()->time().epoch_seconds() << " received the following error:\n"
       << msg;
   return ret.str();
 }
@@ -61,7 +61,6 @@ Agent::Agent(Context* ctx)
       id_(next_id_++),
       kind_("Agent"),
       parent_id_(-1),
-      enter_time_(-1),
       lifetime_(-1),
       parent_(NULL),
       spec_("UNSPECIFIED") {
@@ -71,6 +70,7 @@ Agent::Agent(Context* ctx)
 
 Agent::~Agent() {
   MLOG(LEV_DEBUG3) << "Deleting agent '" << prototype() << "' ID=" << id_;
+  context()->UnregisterAgent(this);
   context()->agent_list_.erase(this);
 
   std::set<Agent*>::iterator it;
@@ -102,22 +102,51 @@ std::string Agent::str() {
 }
 
 void Agent::lifetime(int n_timesteps) {
-  if (enter_time_ != -1) {
+  if (enter_time_.is_set()) {
     throw ValueError("cannot set the lifetime of an already-built facility");
   }
   lifetime_ = n_timesteps;
 }
 
 void Agent::lifetime_force(int n_timesteps) {
-  try {
-    lifetime(n_timesteps);
-  } catch (ValueError e) {
-    if (enter_time_ + n_timesteps <= context()->time()) {
-      lifetime(context()->time() - enter_time_ + 1);
-    } else {
-      lifetime_ = n_timesteps;
-    }
+  // DES-DEMO DISCONNECTED: Changing an operating facility's lifetime.
+  // Full implementation: replace or cancel its queued decommission event.
+  lifetime(n_timesteps);
+}
+
+Time Agent::exit_time() const {
+  if (!enter_time_.is_set() || lifetime_ < 0) {
+    return Time::Unset();
   }
+  const uint64_t dt = ctx_->dt();
+  constexpr int64_t kMaxSeconds = std::numeric_limits<int64_t>::max();
+  if (lifetime_ > 0 && dt > kMaxSeconds / lifetime_) {
+    throw ValueError("Facility lifetime exceeds the clock range");
+  }
+  Duration lifetime = Duration::Seconds(dt) * lifetime_;
+  if (enter_time_.epoch_seconds() > kMaxSeconds - lifetime.seconds()) {
+    throw ValueError("Facility exit time exceeds the clock range");
+  }
+  return enter_time_ + lifetime;
+}
+
+void Agent::RegisterPort(const std::string& name, EventTarget* target) {
+  if (name.empty() || !target || target->event_owner() != this ||
+      target->event_port() != name) {
+    throw ValueError("A named port must match its target's address");
+  }
+  auto entry = ports_.emplace(name, target);
+  if (!entry.second && entry.first->second != target) {
+    throw KeyError("Port already registered: " + name);
+  }
+}
+
+EventTarget* Agent::FindPort(const std::string& name) {
+  if (name.empty()) {
+    return this;
+  }
+  auto found = ports_.find(name);
+  return found == ports_.end() ? nullptr : found->second;
 }
 
 bool Agent::AncestorOf(Agent* other) {
@@ -176,7 +205,7 @@ void Agent::Decommission() {
                   << " is being decommissioned";
   ctx_->NewDatum("AgentExit")
       ->AddVal("AgentId", id())
-      ->AddVal("ExitTime", ctx_->time())
+      ->AddVal("ExitTime", ctx_->time().epoch_seconds())
       ->Record();
   ctx_->UnregisterAgent(this);
   ctx_->DelAgent(this);
@@ -223,7 +252,7 @@ void Agent::AddToTable() {
       ->AddVal("Prototype", prototype_)
       ->AddVal("ParentId", parent_id_)
       ->AddVal("Lifetime", lifetime_)
-      ->AddVal("EnterTime", enter_time_)
+      ->AddVal("EnterTime", enter_time_.epoch_seconds())
       ->Record();
 }
 

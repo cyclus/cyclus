@@ -1,6 +1,8 @@
 #ifndef CYCLUS_SRC_COMPOSITION_H_
 #define CYCLUS_SRC_COMPOSITION_H_
 
+#include "sim_time.h"
+
 #include <map>
 #include <stdint.h>
 #include <boost/shared_ptr.hpp>
@@ -74,14 +76,16 @@ class Composition {
   /// Returns the unnormalized mass composition.
   const CompMap& mass();
 
-  /// Returns a decayed version of this composition (decayed delta timesteps)
-  /// assuming a time step is 1/12 of one year in duration. This composition
-  /// remains unchanged.
+  /// Legacy convenience overload. Each unit of delta is one fixed Cyclus
+  /// month. Event-driven callers pass a Duration directly.
   Ptr Decay(int delta);
 
-  /// Returns a decayed version of this composition (decayed
-  /// delta timesteps) using the seconds to timestep conversion specified.
+  /// Converts a legacy caller's step count and seconds per step to the
+  /// elapsed Duration used by the decay calculation.
   Ptr Decay(int delta, uint64_t secs_per_timestep);
+
+  /// Returns the composition after an elapsed event-time interval.
+  Ptr Decay(Duration elapsed);
 
   /// Records the composition in output database Compositions table (if
   /// not done previously).
@@ -102,7 +106,7 @@ class Composition {
   /// a chain containing compositions that are a result of decay from a common
   /// ancestor composition. The key is the total amount of time a composition
   /// has been decayed from its root parent.
-  typedef std::map<int, boost::weak_ptr<Composition> > Chain;
+  typedef std::map<int64_t, boost::weak_ptr<Composition> > Chain;
 
   typedef boost::shared_ptr<Chain> ChainPtr;
 
@@ -113,10 +117,10 @@ class Composition {
  private:
   /// This constructor allows the creation of decayed versions of
   /// compositions while avoiding extra memory allocations.
-  Composition(int prev_decay, ChainPtr decay_line);
+  Composition(int64_t prev_decay, ChainPtr decay_line);
 
   /// Performs a decay calculation and creates a new decayed composition.
-  Ptr NewDecay(int delta, uint64_t secs_per_timestep);
+  Ptr NewDecay(Duration elapsed);
 
   static int next_id_;
   int id_;
@@ -126,7 +130,7 @@ class Composition {
 
   /// the total time delta this composition has been decayed from its root
   /// ancestor.
-  int prev_decay_;
+  int64_t prev_decay_;
 };
 
 }  // namespace cyclus

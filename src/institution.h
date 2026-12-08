@@ -7,7 +7,6 @@
 
 #include "agent.h"
 #include "region.h"
-#include "time_listener.h"
 
 namespace cyclus {
 
@@ -17,17 +16,11 @@ class InfileTree;
 typedef std::set<std::string> PrototypeSet;
 typedef std::set<std::string>::iterator PrototypeIterator;
 
-/// The Institution class is the abstract class/interface
-/// used by all institution agents
-///
-/// @section introduction Introduction The Institution type assists in defining
-/// the region-institution-facility hierarchy in Cyclus. A Institution
-/// institution is an actor associated with a set of facilities for which it is
-/// responsible. An Institution may be used to adjust unit costs/cost mods in
-/// the ResourceExchange to make material routing decisions based on interfacility
-/// relationships. Deployment is a primary differentiator between different
-/// Institution implementations.
-class Institution : public Agent, public TimeListener {
+// DES-DEMO DISCONNECTED: Institutions no longer receive timestep callbacks.
+// Full implementation: schedule events for time-dependent behavior.
+
+/// Base class for institution agents in the simulation hierarchy.
+class Institution : public Agent {
   // --------------------
   // all MODEL classes have these members
   // --------------------
@@ -56,14 +49,6 @@ class Institution : public Agent, public TimeListener {
 
   /// perform all tasks required when an inst enters the simulation
   virtual void Build(Agent* parent);
-
-  virtual void EnterNotify();
-
-  virtual void Decommission();
-
-  virtual void Tick() {}
-
-  virtual void Tock();
 
   /// @brief Returns the nth parent region by traversing up the parent hierarchy
   /// @param layer The layer to find (1-indexed). Use -1 for the last/most

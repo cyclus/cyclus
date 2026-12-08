@@ -72,15 +72,16 @@ TEST(CompositionTests, lineage) {
   Composition::Ptr dec4 = dec1->Decay(2 * dt);
   Composition::Ptr dec5 = dec2->Decay(dt);
 
-  // Chain is an std::map<int, boost::weak_ptr<Composition>> here. Using auto
-  // simplifies a few things, but hides that.
+  // Step-based callers share the same seconds-keyed cache as event agents.
+  const int64_t elapsed_seconds = dt * kDefaultTimeStepDur;
   auto chain = c.DecayLine();
 
   EXPECT_EQ(chain.size(), 3);
-  EXPECT_EQ(chain.at(dt).lock(), dec1);
-  EXPECT_EQ(chain.at(2 * dt).lock(), dec2);
+  EXPECT_EQ(chain.at(elapsed_seconds).lock(), dec1);
+  EXPECT_EQ(c.Decay(cyclus::Duration::Seconds(elapsed_seconds)), dec1);
+  EXPECT_EQ(chain.at(2 * elapsed_seconds).lock(), dec2);
   EXPECT_EQ(dec2, dec3);
-  EXPECT_EQ(chain.at(3 * dt).lock(), dec4);
+  EXPECT_EQ(chain.at(3 * elapsed_seconds).lock(), dec4);
   EXPECT_EQ(dec4, dec5);
 }
 
@@ -92,17 +93,18 @@ TEST(CompositionTests, expired_lineage_entry_is_recomputed) {
   Composition::Ptr decayed = c.Decay(dt);
   boost::weak_ptr<Composition> weak_decayed(decayed);
   int decayed_id = decayed->id();
+  const int64_t elapsed_seconds = dt * kDefaultTimeStepDur;
 
   decayed.reset();
 
   EXPECT_TRUE(weak_decayed.expired());
-  EXPECT_TRUE(c.DecayLine().at(dt).expired());
+  EXPECT_TRUE(c.DecayLine().at(elapsed_seconds).expired());
 
   Composition::Ptr recomputed = c.Decay(dt);
 
   ASSERT_TRUE(recomputed != NULL);
   EXPECT_NE(recomputed->id(), decayed_id);
-  EXPECT_EQ(c.DecayLine().at(dt).lock(), recomputed);
+  EXPECT_EQ(c.DecayLine().at(elapsed_seconds).lock(), recomputed);
 }
 
 TEST(CompositionTests, decay) {

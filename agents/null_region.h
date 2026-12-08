@@ -12,8 +12,6 @@ class NullRegion : public cyclus::Region {
   NullRegion(cyclus::Context* ctx);
   virtual ~NullRegion();
 
-  void EnterNotify();
-
   virtual std::string version() { return cyclus::version::describe(); }
 
   #pragma cyclus

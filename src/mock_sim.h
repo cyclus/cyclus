@@ -48,10 +48,7 @@ class MockAgent {
   /// decommissioned.
   MockAgent lifetime(int duration);
 
-  /// Finalize MUST be called after configuration is complete to actually
-  /// create the source/sink agent (or schedule it to be built). The
-  /// auto-generated prototype name of the created prototype is returned to
-  /// support querying based on specific sources/sinks.
+  /// @throws StateError because the legacy Source and Sink are disconnected.
   std::string Finalize();
 
  private:
@@ -72,7 +69,12 @@ class MockAgent {
 /// archetypes/agents without having to deal with input files, output database
 /// files, and other pieces of the full Cyclus stack.  This is especially
 /// convenient for writing unit-like tests (e.g. using gtest) for your
-/// archetype's in-simulation behavior.   Initialize the MockSim indicating the
+/// archetype's in-simulation behavior.
+///
+/// @note The following trading example describes the legacy build. In the
+/// DES demo, AddSource, AddSink and DummyProto throw StateError.
+///
+/// Initialize the MockSim indicating the
 /// archetype you want to test and the simulation duration.  Then add any
 /// number of sources and/or sinks to transact with your agent.  They can have
 /// specific recipes (or not) and their deployment and lifetime (before
@@ -152,40 +154,10 @@ class MockSim {
 
   ~MockSim();
 
-  /// AddSource adds a source facility that can offer/provide material to the
-  /// archetype being tested.  commod specifies the commodity the source will
-  /// offer on. AddSource can be called multiple times to generate many sources
-  /// for the simulation.  The returned MockAgent object has several functions
-  /// that can be called to configure the source's behavior further.  Don't
-  /// forget to call the MockAgent object's "Finalize" function when you are
-  /// done configuring it.  MockAgent's functions support chaining:
-  ///
-  /// @code
-  ///
-  /// cyclus::MockSim sim(...);
-  /// sim.AddSource("fresh_mox")
-  ///    .start(7).lifetime(3).recipe("mox_fuel")
-  ///    .Finalize();
-  ///
-  /// @endcode
+  /// @throws StateError because the legacy Source is disconnected.
   MockAgent AddSource(std::string commod);
 
-  /// AddSink adds a sink facility that can request+receive material from the
-  /// archetype being tested.  commod specifies the commodity the sink will
-  /// request on. AddSink can be called multiple times to generate many sinks
-  /// for the simulation.  The returned MockAgent object has several functions
-  /// that can be called to configure the sink's behavior further.  Don't
-  /// forget to call the MockAgent object's "Finalize" function when you are
-  /// done configuring it.  MockAgent's functions support chaining:
-  ///
-  /// @code
-  ///
-  /// cyclus::MockSim sim(...);
-  /// sim.AddSink("spent_mox")
-  ///    .start(7).lifetime(3).recipe("spent_fresh_mox")
-  ///    .Finalize();
-  ///
-  /// @endcode
+  /// @throws StateError because the legacy Sink is disconnected.
   MockAgent AddSink(std::string commod);
 
   /// AddRecipe adds a recipe to the mock simulation environment (i.e. to the
@@ -195,12 +167,10 @@ class MockSim {
   /// with this function.
   void AddRecipe(std::string name, Composition::Ptr c);
 
-  /// Adds a dummy prototype to the simulation that can be used by
-  /// institutions and other agents for deployment/decommission testing.
+  /// @throws StateError because dummy prototypes used the legacy Source.
   void DummyProto(std::string name);
 
-  /// Adds a dummy prototype to the simulation that can be used by
-  /// institutions and other agents for demand-driven deployment testing.
+  /// @throws StateError because dummy prototypes used the legacy Source.
   void DummyProto(std::string name, std::string commod, double capacity);
 
   /// Runs the simulation.  This can only be called once.  After the simulation
@@ -229,9 +199,11 @@ class MockSim {
   Agent* agent;
 
  private:
-  Context ctx_;
+  // Context unregisters live agents during teardown. Its timer and recorder
+  // must still exist while the context and its agents are being destroyed.
   Timer ti_;
   Recorder rec_;
+  Context ctx_;
   SqliteBack* back_;
 };
 

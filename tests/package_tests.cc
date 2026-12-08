@@ -193,7 +193,9 @@ TEST(PackageTests, Unrestricted) {
 }
 
 TEST(PackageTests, InvalidTransportUnit) {
-    // can't create package with name "unrestricted"
+    // Sell-policy tests used to create the default transport unit first.
+    // Set up that existing unit before checking for a duplicate name.
+    ASSERT_EQ("unrestricted", TransportUnit::unrestricted()->name());
     EXPECT_THROW(TransportUnit::Create("unrestricted", 0, 1, "first"),
                  cyclus::ValueError);
     // can't have negative min/max

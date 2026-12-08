@@ -35,6 +35,7 @@ TEST(DiscoveryTests, DiscoverArchetypes) {
   EXPECT_EQ(exp, obs);
 }
 
+// The built-in module exports the active demo archetypes.
 TEST(DiscoveryTests, DiscoverSpec) {
   using std::string;
   using std::set;
@@ -44,12 +45,12 @@ TEST(DiscoveryTests, DiscoverSpec) {
   exp.insert(":agents:NullRegion");
   exp.insert(":agents:Sink");
   exp.insert(":agents:Source");
-  exp.insert(":agents:KFacility");
-  exp.insert(":agents:Prey");
-  exp.insert(":agents:Predator");
+  exp.insert(":agents:Storage");
+  exp.insert(":agents:Transport");
   EXPECT_EQ(exp, obs);
 }
 
+// The active built-in archetypes are discoverable from an installed binary.
 TEST(DiscoveryTests, DiscoverSpecsInInstallPath) {
   using std::string;
   using std::set;
@@ -60,9 +61,8 @@ TEST(DiscoveryTests, DiscoverSpecsInInstallPath) {
   exp.insert(":agents:NullRegion");
   exp.insert(":agents:Sink");
   exp.insert(":agents:Source");
-  exp.insert(":agents:KFacility");
-  exp.insert(":agents:Prey");
-  exp.insert(":agents:Predator");
+  exp.insert(":agents:Storage");
+  exp.insert(":agents:Transport");
   for (set<string>::iterator it = exp.begin(); it != exp.end(); ++it)
     EXPECT_EQ(1, obs.count(*it));
 }

@@ -25,15 +25,6 @@ void Region::Build(Agent* parent) {
   Agent::Build(parent);
 }
 
-void Region::EnterNotify() {
-  context()->RegisterTimeListener(this);
-}
-
-void Region::Decommission() {
-  context()->UnregisterTimeListener(this);
-  Agent::Decommission();
-}
-
 std::string Region::str() {
   std::string s = Agent::str();
 

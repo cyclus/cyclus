@@ -81,6 +81,9 @@ class XMLFileLoader {
   /// @param use_flat_schema whether or not to use the flat schema
   virtual void LoadSim();
 
+  /// Runs the live kernel initialized by LoadSim, including Build alarms.
+  void RunSim() { ti_.RunSim(); }
+
  protected:
   /// Load agent specs from the input file to a map by alias
   void LoadSpecs();

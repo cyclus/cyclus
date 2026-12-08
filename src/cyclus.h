@@ -62,8 +62,8 @@ extern "C" {
 #if CYCLUS_HAS_COIN
 #include "toolkit/building_manager.h"
 #endif
-#include "toolkit/matl_buy_policy.h"
-#include "toolkit/matl_sell_policy.h"
+// DES-DEMO DISCONNECTED: The legacy material policy APIs are out of the build.
+// Full implementation: port legacy callers to the RFQ policy interfaces.
 #include "toolkit/commodity.h"
 #include "toolkit/commodity_producer.h"
 #include "toolkit/commodity_producer_manager.h"
@@ -75,6 +75,8 @@ extern "C" {
 #include "toolkit/res_buf.h"
 #include "toolkit/res_manip.h"
 #include "toolkit/res_map.h"
+#include "toolkit/rfq_buy_policy.h"
+#include "toolkit/rfq_sell_policy.h"
 #include "toolkit/supply_demand_manager.h"
 #include "toolkit/symbolic_function_factories.h"
 #include "toolkit/symbolic_functions.h"

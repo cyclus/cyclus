@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <string>
 #include <iostream>
 
@@ -105,6 +106,30 @@ class Hdf5BackTests : public ::testing::Test {
 //
 // Actual unit tests
 //
+
+// HDF5 preserves wide signed integers and exposes their stored type.
+TEST_F(Hdf5BackTests, Int64RoundTrip) {
+  constexpr int64_t kPositive = 4'000'000'000;
+  constexpr int64_t kNegative = -kPositive;
+  TestBasic("Int64Values", kPositive, kNegative);
+  EXPECT_EQ(cyclus::INT64, db->ColumnTypes("Int64Values").at("vals"));
+}
+
+// Shipment metadata preserves wide values in both HDF5 map layouts.
+TEST_F(Hdf5BackTests, Int64MapRoundTrip) {
+  constexpr int64_t kWide = 4'000'000'000;
+  constexpr int64_t kUpperBit = int64_t{1} << 32;
+  constexpr int kSecondShipment = 2;
+  using Metadata = std::map<int, int64_t>;
+  Metadata first{{1, kWide}, {kSecondShipment, -kWide}};
+  Metadata second{{1, kWide + kUpperBit}, {kSecondShipment, -kWide}};
+  TestBasic("VariableInt64Map", first, second);
+  EXPECT_EQ(cyclus::VL_MAP_INT_INT64, db->ColumnTypes("VariableInt64Map")
+                                         .at("vals"));
+  shape = {kSecondShipment};
+  TestBasic("FixedInt64Map", first, second);
+  EXPECT_EQ(cyclus::MAP_INT_INT64, db->ColumnTypes("FixedInt64Map").at("vals"));
+}
 
 TEST_F(Hdf5BackTests, ShapeSegfault) {
   // this test should not segfault

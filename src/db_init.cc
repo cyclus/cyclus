@@ -16,7 +16,7 @@ Datum* DbInit::NewDatum(std::string title) {
   }
   Datum* d = m_->context()->NewDatum(prefix + title);
   d->AddVal("AgentId", m_->id());
-  d->AddVal("SimTime", m_->context()->time());
+  d->AddVal("SimTime", m_->context()->time().epoch_seconds());
   return d;
 }
 

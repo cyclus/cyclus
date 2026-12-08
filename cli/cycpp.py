@@ -95,8 +95,8 @@ RE_STATEMENT = re.compile(
 
 CYCNS = 'cyclus'
 
-PRIMITIVES = {'bool', 'int', 'float', 'double', 'std::string', 'cyclus::Blob',
-              'boost::uuids::uuid', }
+PRIMITIVES = {'bool', 'int', 'int64_t', 'float', 'double', 'std::string',
+              'cyclus::Blob', 'boost::uuids::uuid', }
 
 BUFFERS = {'{0}::toolkit::ResBuf'.format(CYCNS),
            ('{0}::toolkit::ResBuf'.format(CYCNS), CYCNS + '::Resource'),
@@ -1077,7 +1077,7 @@ class InitFromCopyFilter(CodeGeneratorFilter):
 
             if self.pragmaname in info:
                 impl += info[self.pragmaname]
-            elif info['type'] not in BUFFERS:
+            elif info['type'] not in BUFFERS and info['type'][0] not in BUFFERS:
                 impl += ind + "{0} = m->{0};\n".format(member)
             else:
                 cap_buffs[member] = info
@@ -1096,7 +1096,7 @@ class InitFromCopyFilter(CodeGeneratorFilter):
 
     res_impl = {
         CYCNS + '::toolkit::ResBuf': "{var}.capacity(m->{var}.capacity());\n",
-        CYCNS + '::toolkit::ResMap': '{var}.obj_ids(m->obj_ids());\n',
+        CYCNS + '::toolkit::ResMap': '{var}.obj_ids(m->{var}.obj_ids());\n',
         CYCNS + '::toolkit::TotalInvTracker': "{var}.capacity();\n",
         }
 
@@ -1162,7 +1162,7 @@ class InitFromDbFilter(CodeGeneratorFilter):
     res_impl = {
         CYCNS + '::toolkit::ResBuf': '{var}.capacity({capacity});\n',
         CYCNS + '::toolkit::ResMap': (
-            '{var}.obj_ids(qr.GetVal<{tstr}>("{var}"))\n;'),
+            '{var}.obj_ids(qr.GetVal<decltype({var})::obj_type>("{var}"));\n'),
         CYCNS + '::toolkit::TotalInvTracker': '{var}.capacity();\n',
         }
 
@@ -1180,6 +1180,7 @@ class InfileToDbFilter(CodeGeneratorFilter):
         self.readers = {
             'bool': self.read_primitive,
             'int': self.read_primitive,
+            'int64_t': self.read_primitive,
             'float': self.read_primitive,
             'double': self.read_primitive,
             'std::string': self.read_primitive,
@@ -1194,6 +1195,7 @@ class InfileToDbFilter(CodeGeneratorFilter):
         self._vals = {
             'bool': self._val_bool,
             'int': self._val_int,
+            'int64_t': self._val_int64,
             'float': self._val_floating,
             'double': self._val_floating,
             'std::string': self._val_string,
@@ -1243,6 +1245,12 @@ class InfileToDbFilter(CodeGeneratorFilter):
         else:
             v = ind + 'int {0} = {1};\n'.format(name, val)
         return v
+
+    def _val_int64(self, t, val=0, name='int64var', uitype=None, ind=''):
+        # The magnitude of INT64_MIN cannot be written as a signed C++ literal.
+        # Use its nearest representable literal and subtract one.
+        literal = '({0} - 1)'.format(val + 1) if val == -(1 << 63) else val
+        return ind + 'int64_t {0} = {1};\n'.format(name, literal)
 
     def _val_floating(self, t, val=0.0, name='floatvar', uitype=None, ind=''):
         return ind + 'double {0} = {1};\n'.format(name, val)
@@ -1650,7 +1658,14 @@ class InfileToDbFilter(CodeGeneratorFilter):
             if self.pragmaname in info and 'write' in info[self.pragmaname]:
                 impl += info[self.pragmaname]['write']
                 continue
-            if info['type'] in BUFFERS:
+            t = info['type']
+            key = t if isinstance(t, STRING_TYPES) else t[0]
+            if key == CYCNS + '::toolkit::ResMap':
+                # An input prototype starts with no resource object ids.
+                impl += ind + ('->AddVal("{0}", decltype({0})::obj_type{{}})\n'
+                               .format(member))
+                continue
+            if t in BUFFERS or key in BUFFERS:
                 continue
             shape = ', &cycpp_shape_{0}'.format(member) if 'shape' in info else ''
             impl += ind + '->AddVal("{0}", {0}{1})\n'.format(member, shape)
@@ -1682,6 +1697,7 @@ class SchemaFilter(CodeGeneratorFilter):
         'bool': 'boolean',
         'std::string': 'string',
         'int': 'int',
+        'int64_t': 'long',
         'float': 'float',
         'double': 'double',
         'cyclus::Blob': 'string',
@@ -1908,7 +1924,7 @@ class SnapshotFilter(CodeGeneratorFilter):
             # get expression
             t = info["type"]
             key = t if isinstance(t, STRING_TYPES) else t[0]
-            if t in BUFFERS:
+            if t in BUFFERS or key in BUFFERS:
                 expr = self.res_exprs.get(key, None)
                 if expr is None:
                     continue
@@ -1916,7 +1932,10 @@ class SnapshotFilter(CodeGeneratorFilter):
             else:
                 expr = member
 
-            shape = ', &cycpp_shape_{0}'.format(member) if 'shape' in info else ''
+            # ResMap snapshots store a variable-length map of object ids.
+            shape = ''
+            if 'shape' in info and key != CYCNS + '::toolkit::ResMap':
+                shape = ', &cycpp_shape_{0}'.format(member)
             impl += ind + '->AddVal("{0}", {1}{2})\n'.format(member, expr, shape)
         impl += ind + "->Record();\n"
 
@@ -2004,7 +2023,7 @@ class InitInvFilter(CodeGeneratorFilter):
                 continue
 
             t = info['type']
-            if t in BUFFERS:
+            if t in BUFFERS or t[0] in BUFFERS:
                 buffs[member] = info
 
         for buff, info in buffs.items():

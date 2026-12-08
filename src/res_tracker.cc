@@ -101,7 +101,7 @@ void ResTracker::Record(bool bumpId) {
       ->AddVal("ResourceId", res_->state_id())
       ->AddVal("ObjId", res_->obj_id())
       ->AddVal("Type", res_->type())
-      ->AddVal("TimeCreated", ctx_->time())
+      ->AddVal("TimeCreated", ctx_->time().epoch_seconds())
       ->AddVal("Quantity", res_->quantity())
       ->AddVal("Units", res_->units())
       ->AddVal("UnitValue", res_->unit_value())

@@ -39,18 +39,8 @@ TEST_F(NullInstTest, Print) {
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-TEST_F(NullInstTest, Tick) {
-  int time = 1;
-  EXPECT_NO_THROW(src_inst_->Tick());
-  // Test NullInst specific behaviors of the handleTick function here
-}
-
-// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-TEST_F(NullInstTest, Tock) {
-  int time = 1;
-  EXPECT_NO_THROW(src_inst_->Tick());
-  // Test NullInst specific behaviors of the handleTock function here
-}
+// DES-DEMO DISCONNECTED: Removed the NullInst Tick/Tock smoke tests.
+// Full implementation: test time-dependent behavior through scheduled events.
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 cyclus::Agent* NullInstConstructor(cyclus::Context* ctx) {

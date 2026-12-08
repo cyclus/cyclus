@@ -1,110 +1,44 @@
+// Produces the bread in the DES demo. The selling policy handles offers
+// and dispatch from the stock produced by this agent's alarms.
+
 #include "source.h"
 
-#include <sstream>
+#include <algorithm>
 
 namespace cyclus {
 
-Source::Source(cyclus::Context* ctx)
-    : cyclus::Facility(ctx),
-      commod(""),
-      recipe_name(""),
-      capacity(100) {}
+CYCLUS_REGISTER_ALARM(Source, Produce);
 
-std::string Source::str() {
-  std::stringstream ss;
-  ss << cyclus::Facility::str()
-     << " supplies commodity '"
-     << commod << "' with recipe '"
-     << recipe_name << "' at a capacity of "
-     << capacity << " kg per time step ";
-  return ss.str();
-}
+Source::Source(Context* ctx) : Facility(ctx) {}
 
-void Source::Tick() {
-  LOG(cyclus::LEV_INFO3, "Source") << prototype()
-                                   << " will offer " << capacity
-                                   << " kg of "
-                                   << commod << ".";
-}
-
-void Source::Tock() {}
-
-cyclus::Material::Ptr Source::GetOffer(
-    const cyclus::Material::Ptr target) const {
-  using cyclus::Material;
-  double qty = std::min(target->quantity(), capacity);
-  if (recipe_name.empty()) {
-    return target;
-  } else {
-    return Material::CreateUntracked(qty, context()->GetRecipe(recipe_name));
+void Source::EnterNotify() {
+  if (production_period <= 0) {
+    throw ValueError("Source production_period must be positive (seconds)");
   }
+  Facility::EnterNotify();
+  out_policy_.Init(this, &outbuf, "out", outcommod, unit_cost,
+                   Duration::Seconds(offer_ttl), carrier);
+  out_policy_.Start();
 }
 
-std::set<cyclus::BidPortfolio<cyclus::Material>::Ptr>
-Source::GetMatlBids(
-    cyclus::CommodMap<cyclus::Material>::type& commod_requests) {
-  using cyclus::Bid;
-  using cyclus::BidPortfolio;
-  using cyclus::CapacityConstraint;
-  using cyclus::Material;
-  using cyclus::Request;
-
-  std::set<BidPortfolio<Material>::Ptr> ports;
-
-  if (commod_requests.count(commod) > 0) {
-    BidPortfolio<Material>::Ptr port(new BidPortfolio<Material>());
-
-    std::vector<Request<Material>*>& requests = commod_requests[commod];
-
-    std::vector<Request<Material>*>::iterator it;
-    for (it = requests.begin(); it != requests.end(); ++it) {
-      Request<Material>* req = *it;
-      Material::Ptr offer = GetOffer(req->target());
-      port->AddBid(req, offer, this);
-    }
-
-    CapacityConstraint<Material> cc(capacity);
-    port->AddConstraint(cc);
-    ports.insert(port);
-  }
-  return ports;
+void Source::Build(Agent* parent) {
+  Facility::Build(parent);
+  SetAlarm(Duration(), &Source::Produce);
 }
 
-void Source::GetMatlTrades(
-    const std::vector< cyclus::Trade<cyclus::Material> >& trades,
-    std::vector<std::pair<cyclus::Trade<cyclus::Material>,
-                          cyclus::Material::Ptr> >& responses) {
-  using cyclus::Material;
-  using cyclus::Trade;
+void Source::Produce() {
+  double quantity = std::min(batch_size, outbuf.space());
+  if (quantity > eps_rsrc()) {
+    outbuf.Push(Material::Create(this, quantity,
+                                 context()->GetRecipe(recipe_name)));
+  }
 
-  double provided = 0;
-  double current_capacity = capacity;
-  std::vector< cyclus::Trade<cyclus::Material> >::const_iterator it;
-  for (it = trades.begin(); it != trades.end(); ++it) {
-    double qty = it->amt;
-    current_capacity -= qty;
-    provided += qty;
-    // @TODO we need a policy on negatives..
-    Material::Ptr response;
-    if (recipe_name.empty()) {
-      response = Material::Create(this, qty, it->request->target()->comp());
-    } else {
-      response = Material::Create(this, qty, context()->GetRecipe(recipe_name));
-    }
-    responses.push_back(std::make_pair(*it, response));
-    LOG(cyclus::LEV_INFO4, "Source") << prototype() << " just received an order"
-                                     << " for " << qty
-                                     << " of " << commod;
-  }
-  if (cyclus::IsNegative(current_capacity)) {
-    std::stringstream ss;
-    ss << "is being asked to provide " << provided
-       << " but its capacity is " << capacity << ".";
-    throw cyclus::ValueError(Agent::InformErrorMsg(ss.str()));
-  }
+  // Try again even when full. The next batch may have room after a sale.
+  SetAlarm(Duration::Seconds(production_period), &Source::Produce);
 }
 
-extern "C" cyclus::Agent* ConstructSource(cyclus::Context* ctx) {
+/// Constructs the source for the dynamic module and XML loader.
+extern "C" Agent* ConstructSource(Context* ctx) {
   return new Source(ctx);
 }
 

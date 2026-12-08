@@ -1,6 +1,7 @@
 #ifndef CYCLUS_SRC_QUERY_BACKEND_H_
 #define CYCLUS_SRC_QUERY_BACKEND_H_
 
+#include <cstdint>
 #include <limits>
 #include <list>
 #include <map>
@@ -372,6 +373,9 @@ enum DbTypes {
   VL_MAP_VL_STRING_VL_MAP_STRING_DOUBLE,  // ["std::map<std::string, std::map<std::string, double>>", 4, ["HDF5", "SQLite"], ["VL_MAP", "VL_STRING", ["VL_MAP", "STRING", "DOUBLE"]], true]
   VL_MAP_VL_STRING_VL_MAP_VL_STRING_DOUBLE,  // ["std::map<std::string, std::map<std::string, double>>", 4, ["HDF5", "SQLite"], ["VL_MAP", "VL_STRING", ["VL_MAP", "VL_STRING", "DOUBLE"]], true]
   // append new types only:
+  INT64,  // ["int64_t", 0, ["HDF5", "SQLite"], "INT64", false]
+  MAP_INT_INT64,  // ["std::map<int, int64_t>", 1, ["HDF5", "SQLite"], ["MAP", "INT", "INT64"], false]
+  VL_MAP_INT_INT64,  // ["std::map<int, int64_t>", 1, ["HDF5"], ["VL_MAP", "INT", "INT64"], true]
 };
 
 /// Represents operation codes for condition checking.
@@ -775,6 +779,14 @@ class Sha1 {
     for (; it != x.end(); ++it) {
       hash_.process_bytes(&(it->first), sizeof(int));
       hash_.process_bytes(&(it->second), sizeof(int));
+    }
+  }
+
+  /// Hashes both fields at full width for variable-length HDF5 map storage.
+  inline void Update(const std::map<int, int64_t>& x) {
+    for (const auto& entry : x) {
+      hash_.process_bytes(&entry.first, sizeof(entry.first));
+      hash_.process_bytes(&entry.second, sizeof(entry.second));
     }
   }
 

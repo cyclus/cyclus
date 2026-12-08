@@ -100,3 +100,8 @@ tests/html/*
 build-*/
 install/
 install-*/
+
+# Codex/Claude
+AGENTS.md
+CLAUDE.md
+docs/

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "db_init.h"
+#include "event_target.h"
 #include "dynamic_module.h"
 #include "infile_tree.h"
 #include "exchange_context.h"
@@ -47,7 +48,8 @@ typedef std::map<std::string, std::vector<Resource::Ptr>> Inventories;
 /// functions all do inter-related things.  Notably, the #InfileToDb, #InitFrom,
 /// and #Snapshot functions must all write/read to/from the same database tables
 /// (and table schemas).
-class Agent : public StateWrangler, virtual public Ider, public EconomicEntity {
+class Agent : public StateWrangler, virtual public Ider, public EconomicEntity,
+              public EventTarget {
   friend class SimInit;
   friend class ::SimInitTest;
 
@@ -292,20 +294,14 @@ class Agent : public StateWrangler, virtual public Ider, public EconomicEntity {
   /// @param other the other agent
   bool DecendentOf(Agent* other);
 
-  /// Called when the agent enters the smiulation as an active participant and
-  /// is only ever called once.  Agents should NOT register for services (such
-  /// as ticks/tocks and resource exchange) in this function. If agents
-  /// implement this function, they must call their superclass' Build function
-  /// at the BEGINING of their Build function.
+  /// Called once on first deployment. Call the base Build first so entry
+  /// wiring is complete, then schedule this agent's first alarms.
   ///
   /// @param parent this agent's parent. NULL if this agent has no parent.
   virtual void Build(Agent* parent);
 
-  /// Called to give the agent an opportunity to register for services (e.g.
-  /// ticks/tocks and resource exchange).  Note that this may be called more
-  /// than once, and so agents should track their registrations carefully. If
-  /// agents implement this function, they must call their superclass's
-  /// EnterNotify function at the BEGINNING of their EnterNotify function.
+  /// Registers live addresses. Call the base method first and make port
+  /// and supplier registration safe to repeat during future restore.
   virtual void EnterNotify();
 
   /// Called when a new child of this agent has just been built. It is possible
@@ -376,9 +372,20 @@ class Agent : public StateWrangler, virtual public Ider, public EconomicEntity {
   /// parent.
   inline const int parent_id() const { return parent_id_; }
 
-  /// Returns the time step at which this agent's Build function was called (-1
-  /// if the agent has never been built).
-  inline const int enter_time() const { return enter_time_; }
+  /// Returns the instant of first deployment, or Unset for a prototype.
+  Time enter_time() const { return enter_time_; }
+
+  /// The agent itself owns its default port.
+  Agent* event_owner() const override { return const_cast<Agent*>(this); }
+  /// The empty port addresses the agent directly.
+  std::string event_port() const override { return ""; }
+  /// Binds a port on this agent instance. Five sources can each register
+  /// "out" because each address includes the deployed source's agent id.
+  /// Registering the same target again is safe.
+  /// @throws KeyError if a different target on this agent owns the name.
+  void RegisterPort(const std::string& name, EventTarget* target);
+  /// Returns the recipient for this port, or nullptr if it has no binding.
+  EventTarget* FindPort(const std::string& name);
 
   /// Sets the number of time steps this agent operates between building and
   ///  decommissioning (-1 if the agent has an infinite lifetime).  This should
@@ -386,26 +393,16 @@ class Agent : public StateWrangler, virtual public Ider, public EconomicEntity {
   ///  prototype.  Throws ValueError if the agent has already been deployed.
   void lifetime(int n_timesteps);
 
-  /// Sets the number of time steps this agent operates between building and
-  /// decommissioning (-1 if the agent has an infinite lifetime).
+  /// Legacy setter, supported before deployment.
+  /// @throws ValueError if the agent has already entered.
   void lifetime_force(int n_timesteps);
 
   /// Returns the number of time steps this agent operates between building and
   /// decommissioning (-1 if the agent has an infinite lifetime).
   inline const int lifetime() const { return lifetime_; }
 
-  /// Returns the default time step at which this agent will exit the
-  /// simulation (-1 if the agent has an infinite lifetime).
-  ///
-  /// Deomissioning happens at the end of a time step. With a lifetime of 1, we
-  /// expect an agent to go through only 1 entire time step. In this case, the
-  /// agent should be decommissioned on the same time step it was
-  /// created. Therefore, for agents with non-infinite lifetimes, the exit_time
-  /// will be the enter time plus its lifetime less 1.
-  inline const int exit_time() const {
-    if (lifetime() == -1) return -1;
-    return enter_time_ + lifetime_ - 1;
-  }
+  /// Returns deployment plus lifetime in dt units, or Unset if indefinite.
+  Time exit_time() const;
 
   /// Returns a list of children this agent has
   inline const std::set<Agent*>& children() const { return children_; }
@@ -494,7 +491,8 @@ class Agent : public StateWrangler, virtual public Ider, public EconomicEntity {
 
   /// Prevents creation/use of copy constructors (including in subclasses).
   /// Cloning and InitFrom should be used instead.
-  Agent(const Agent& m) {}
+  Agent(const Agent&) = delete;
+  std::map<std::string, EventTarget*> ports_;
 
   /// adds an agent to the transaction table
   void AddToTable();
@@ -517,7 +515,7 @@ class Agent : public StateWrangler, virtual public Ider, public EconomicEntity {
   int parent_id_;
 
   /// born on date of this agent
-  int enter_time_;
+  Time enter_time_;
 
   std::string prototype_;
 

@@ -21,7 +21,7 @@ void InitAgent(Agent* a, std::stringstream& config, Recorder* rec,
 
   std::vector<Cond> conds;
   conds.push_back(Cond("SimId", "==", rec->sim_id()));
-  conds.push_back(Cond("SimTime", "==", static_cast<int>(0)));
+  conds.push_back(Cond("SimTime", "==", a->context()->time().epoch_seconds()));
   conds.push_back(Cond("AgentId", "==", a->id()));
   CondInjector ci(back, conds);
 
@@ -77,38 +77,9 @@ MockAgent MockAgent::lifetime(int duration) {
 }
 
 std::string MockAgent::Finalize() {
-  AgentSpec spec(":agents:Sink");
-  if (source_) {
-    spec = AgentSpec(":agents:Source");
-  }
-
-  std::stringstream xml;
-  xml << "<facility><name>" << proto_ << "</name><lifetime>" << lifetime_
-      << "</lifetime><config><SrcSnkAgent>";
-
-  if (source_) {
-    xml << "<commod>" << commod_ << "</commod>";
-  } else {
-    xml << "<in_commods><val>" << commod_ << "</val></in_commods>";
-  }
-  xml << "<capacity>" << cap_ << "</capacity>";
-  if (recipe_ != "") {
-    xml << "<recipe_name>" << recipe_ << "</recipe_name>";
-  }
-  xml << "</SrcSnkAgent></config></facility>";
-
-  Agent* a = DynamicModule::Make(ctx_, spec);
-  InitAgent(a, xml, rec_, back_);
-
-  ctx_->AddPrototype(proto_, a);
-
-  if (start_ == 0) {
-    a = ctx_->CreateAgent<Agent>(proto_);
-    a->Build(NULL);
-  } else {
-    ctx_->SchedBuild(NULL, proto_, start_);
-  }
-  return proto_;
+  // DES-DEMO DISCONNECTED: MockAgent configured legacy Source and Sink XML.
+  // Full implementation: build a mock counterparty using the RFQ schema.
+  throw StateError("MockAgent requires a legacy trading facility");
 }
 
 ///////// MockSim ////////////
@@ -160,29 +131,15 @@ MockSim::MockSim(AgentSpec spec, std::string config, int duration, int lifetime)
 }
 
 void MockSim::DummyProto(std::string name) {
-  Agent* a = DynamicModule::Make(&ctx_, AgentSpec(":agents:Source"));
-
-  std::stringstream xml;
-  xml << "<facility><name>" << name << "</name>" << "<config><foo>"
-      << "<commod>alongunusedcommodityname</commod>" << "<capacity>0</capacity>"
-      << "</foo></config></facility>";
-
-  InitAgent(a, xml, &rec_, back_);
-  ctx_.AddPrototype(name, a);
-};
+  // DES-DEMO DISCONNECTED: Both dummy prototypes used the legacy Source.
+  // Full implementation: supply an idle prototype for deployment tests.
+  throw StateError("DummyProto requires the legacy Source");
+}
 
 void MockSim::DummyProto(std::string name, std::string commod,
                          double capacity) {
-  Agent* a = DynamicModule::Make(&ctx_, AgentSpec(":agents:Source"));
-
-  std::stringstream xml;
-  xml << "<facility><name>" << name << "</name>" << "<config><foo>"
-      << "<commod>" << "commod" << "</commod>" << "<capacity>" << capacity
-      << "</capacity>" << "</foo></config></facility>";
-
-  InitAgent(a, xml, &rec_, back_);
-  ctx_.AddPrototype(name, a);
-};
+  throw StateError("DummyProto requires the legacy Source");
+}
 
 MockSim::~MockSim() {
   warn_limit = 42;
@@ -191,15 +148,13 @@ MockSim::~MockSim() {
 }
 
 MockAgent MockSim::AddSource(std::string commod) {
-  MockAgent ms(&ctx_, &rec_, back_, true);
-  ms.commod(commod);
-  return ms;
+  // DES-DEMO DISCONNECTED: AddSource and AddSink configured DRE partners.
+  // Full implementation: configure counterparties using the RFQ policies.
+  throw StateError("AddSource requires the legacy Source");
 }
 
 MockAgent MockSim::AddSink(std::string commod) {
-  MockAgent ms(&ctx_, &rec_, back_, false);
-  ms.commod(commod);
-  return ms;
+  throw StateError("AddSink requires the legacy Sink");
 }
 
 void MockSim::AddRecipe(std::string name, Composition::Ptr c) {
