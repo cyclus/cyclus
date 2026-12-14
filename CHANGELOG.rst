@@ -6,6 +6,7 @@ Since last release
 ====================
 
 **Added:**
+* Added unit_cost and unit_cost_mod to source and sink in the mocksim (#2020)
 * Added a Dependabot configuration (``.github/dependabot.yml``) that checks weekly for updates of the GitHub Actions used in the workflows and groups them into a single pull request (#2009)
 * Added concurrency groups to the build, MacOS build, and code coverage workflows so that a new push cancels superseded in-progress runs (#1984)
 * Added a Pixi workspace (``pixi.toml``, ``pixi.lock``) for development on Linux and MacOS (#1984)
