@@ -210,6 +210,55 @@ def test_vdeclarfilter():
     assert  f.isvalid(statement)
 
 
+def range_annotations(cpp_type, annotations):
+    source = ("namespace test { class Trader {\n"
+              "#pragma cyclus var " + annotations + "\n" +
+              cpp_type + " quantity;\n}; }")
+    context, _ = cycpp.accumulate_state(source)
+    return context['test::Trader']['vars']['quantity']
+
+
+@pytest.mark.parametrize('cpp_type, bounds', [
+    ('int', [0, 0]),
+    ('float', [-1.5, 2]),
+    ('double', [0, 1e299]),
+    ('std::vector<double>', [None, [0.125, 1]]),
+    ('std::map<std::string, std::pair<int, double> >',
+     [None, None, [None, [1, 4], None]]),
+])
+def test_range_annotation(cpp_type, bounds):
+    annotations = range_annotations(cpp_type, repr({'range': bounds}))
+    assert annotations['range'] == bounds
+
+
+def test_range_is_independent_of_ui_and_default():
+    assert 'range' not in range_annotations('int', "{'uitype': 'range'}")
+    annotations = range_annotations('int', "{'default': -1, 'range': [1, 4]}")
+    assert annotations['default'] == -1
+
+
+@pytest.mark.parametrize('cpp_type, annotations, reason', [
+    ('int', "{'range': None}", 'lower, upper'),
+    ('int', "{'range': [3, 1]}", 'exceeds'),
+    ('double', "{'range': [0, float('inf')]}", 'finite number'),
+    ('double', "{'range': [float('nan'), 1]}", 'finite number'),
+    ('int', "{'range': [False, 1]}", 'finite number'),
+    ('bool', "{'range': [0, 1]}", 'unsupported'),
+    ('std::vector<int>', "{'range': [0, 1]}", 'leading None'),
+    ('std::map<int, double>', "{'range': [None, [1, 3]]}", 'type argument'),
+    ('std::list<int>', "{'range': [None, None]}", 'bounded entry'),
+    ('std::set<std::string>', "{'range': [None, [1, 3]]}", 'unsupported'),
+    ('int', "{'range': [0, 1], 'internal': True}", 'generated input reader'),
+    ('int', "{'range': [0, 1], 'infiletodb': {'read': 'custom();'}}",
+     'generated input reader'),
+])
+def test_invalid_range_annotation(cpp_type, annotations, reason):
+    with pytest.raises(ValueError) as exc:
+        range_annotations(cpp_type, annotations)
+    assert 'test::Trader::quantity' in str(exc.value)
+    assert reason in str(exc.value)
+
+
 def test_vdeclarfilter_consumes_pending_annotation():
     """Test VarDeclarationFilter consumes a pending state var annotation"""
     m = StateAccumulator()

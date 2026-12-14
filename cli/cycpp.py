@@ -44,6 +44,7 @@ cycpp is implemented entirely in this file and with tools from the Python standa
 library. It requires Python 2.7+ or Python 3.3+ to run.
 """
 from __future__ import print_function, unicode_literals
+import math
 import os
 import re
 import sys
@@ -97,6 +98,8 @@ CYCNS = 'cyclus'
 
 PRIMITIVES = {'bool', 'int', 'float', 'double', 'std::string', 'cyclus::Blob',
               'boost::uuids::uuid', }
+
+RANGE_BOUND_COUNT = 2  # inclusive lower and upper bounds
 
 BUFFERS = {'{0}::toolkit::ResBuf'.format(CYCNS),
            ('{0}::toolkit::ResBuf'.format(CYCNS), CYCNS + '::Resource'),
@@ -516,6 +519,13 @@ class VarDeclarationFilter(Filter):
         state.ensure_class_context(classname)
         annotations['type'] = state.canonize_type(vtype, vname,
                                                   statement=statement)
+        if 'range' in annotations:
+            field = '{}::{}'.format(classname, vname)
+            if (annotations.get('internal') or
+                    'read' in annotations.get('infiletodb', {})):
+                raise ValueError("{}: range requires a generated input reader"
+                                 .format(field))
+            self.validate_range(annotations['type'], annotations['range'], field)
         annotations['index'] = len(state.context[classname]['vars'])
         annotations['shape'] = state.canonize_shape(annotations)
         state.context[classname]['vars'][vname] = annotations
@@ -556,6 +566,36 @@ class VarDeclarationFilter(Filter):
         else:
             rtn = None
         return rtn
+
+    def validate_range(self, cpptype, bounds, field):
+        """Check inclusive numeric bounds or a container's type-shaped range tree."""
+        if cpptype in ('int', 'float', 'double'):
+            if (not isinstance(bounds, (list, tuple)) or
+                    len(bounds) != RANGE_BOUND_COUNT):
+                raise ValueError("{}: range must be [lower, upper]".format(field))
+            lower, upper = bounds
+            for bound in bounds:
+                if (isinstance(bound, bool) or not isinstance(bound, (int, float))
+                        or (isinstance(bound, float) and not math.isfinite(bound))):
+                    raise ValueError("{}: range bound {!r} must be a finite number"
+                                     .format(field, bound))
+            if lower > upper:
+                raise ValueError("{}: range lower bound {} exceeds upper bound {}"
+                                 .format(field, lower, upper))
+            return
+
+        if isinstance(cpptype, STRING_TYPES) or cpptype[0] in BUFFERS:
+            raise ValueError("{}: range is unsupported for {}".format(field, cpptype))
+
+        # The first slot describes the container. Only its entries have bounds.
+        if (not isinstance(bounds, (list, tuple)) or len(bounds) != len(cpptype)
+                or bounds[0] is not None or all(child is None for child in bounds[1:])):
+            raise ValueError("{}: range for {} needs a leading None and a slot for "
+                             "each type argument, with at least one bounded entry"
+                             .format(field, cpptype[0]))
+        for entry_type, entry_range in zip(cpptype[1:], bounds[1:]):
+            if entry_range is not None:
+                self.validate_range(entry_type, entry_range, field)
 
     def _canonize_ann(self, defaults, t, name, ann=None):
         """Computes the nested default annotation structure for a C++ type for with the
