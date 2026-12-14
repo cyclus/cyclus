@@ -39,6 +39,9 @@ TEST(MockTests, Source) {
   for (int i = 0; i < qr.rows.size(); i++) {
     int transaction_t = qr.GetVal<int>("Time", i);
     EXPECT_EQ(i, transaction_t);
+    EXPECT_DOUBLE_EQ(1.0, qr.GetVal<double>("UnitCost", i));
+    EXPECT_DOUBLE_EQ(0.0, qr.GetVal<double>("UnitCostMod", i));
+    EXPECT_DOUBLE_EQ(1.0, qr.GetVal<double>("ArcCost", i));
   }
 }
 
@@ -74,7 +77,41 @@ TEST(MockTests, Sink) {
   for (int i = 0; i < qr.rows.size(); i++) {
     int transaction_t = qr.GetVal<int>("Time", i);
     EXPECT_EQ(i, transaction_t);
+    EXPECT_DOUBLE_EQ(1.0, qr.GetVal<double>("UnitCost", i));
+    EXPECT_DOUBLE_EQ(0.0, qr.GetVal<double>("UnitCostMod", i));
+    EXPECT_DOUBLE_EQ(1.0, qr.GetVal<double>("ArcCost", i));
   }
+}
+
+TEST(MockTests, MaterialTradeCosts) {
+  MockSim sim(AgentSpec(":agents:NullRegion"), "", 1);
+  const double unit_cost = 4.123456789;
+  const double unit_cost_mod = -0.25;
+  sim.AddSource("fuel").capacity(10).unit_cost(unit_cost).Finalize();
+  sim.AddSink("fuel").capacity(10).unit_cost_mod(unit_cost_mod).Finalize();
+
+  sim.Run();
+
+  QueryResult qr = sim.db().Query("Transactions", NULL);
+  ASSERT_EQ(1, qr.rows.size());
+  EXPECT_DOUBLE_EQ(unit_cost, qr.GetVal<double>("UnitCost"));
+  EXPECT_DOUBLE_EQ(unit_cost_mod, qr.GetVal<double>("UnitCostMod"));
+  EXPECT_DOUBLE_EQ(unit_cost + unit_cost_mod, qr.GetVal<double>("ArcCost"));
+}
+
+TEST(MockTests, ProductTradeCosts) {
+  MockSim sim(AgentSpec(":agents:Prey"),
+              "<commod>prey</commod><birth_and_death>false</birth_and_death>",
+              1);
+  sim.AddSink("prey").capacity(1).unit_cost_mod(0.5).Finalize();
+
+  sim.Run();
+
+  QueryResult qr = sim.db().Query("Transactions", NULL);
+  ASSERT_EQ(1, qr.rows.size());
+  EXPECT_DOUBLE_EQ(1.0, qr.GetVal<double>("UnitCost"));
+  EXPECT_DOUBLE_EQ(0.5, qr.GetVal<double>("UnitCostMod"));
+  EXPECT_DOUBLE_EQ(1.5, qr.GetVal<double>("ArcCost"));
 }
 
 TEST(MockTests, ReconstructMaterial) {

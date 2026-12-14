@@ -18,6 +18,7 @@ class Sink;
 ///
 /// * no recipe - sources provide requested material, sinks take anything
 /// * infinite per time step capacity
+/// * source unit cost of 1.0 and sink unit cost modifier of 0.0
 /// * start/deploy on time step zero
 /// * infinite lifetime.
 ///
@@ -40,6 +41,12 @@ class MockAgent {
   /// material in kg for the source/sink.
   MockAgent capacity(double cap);
 
+  /// Sets the cost per unit offered by a source.
+  MockAgent unit_cost(double cost);
+
+  /// Sets the per-unit cost modifier on a sink's requests.
+  MockAgent unit_cost_mod(double modifier);
+
   /// Sets the time step in the simulation that the source/sink should be
   /// deployed.
   MockAgent start(int timestep);
@@ -60,6 +67,8 @@ class MockAgent {
   std::string commod_;
   std::string recipe_;
   double cap_;
+  double unit_cost_;
+  double unit_cost_mod_;
   int start_;
   int lifetime_;
   std::string proto_;

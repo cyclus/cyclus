@@ -113,6 +113,12 @@ class Sink : public cyclus::Facility  {
   }
   double capacity;
 
+  #pragma cyclus var { \
+    "default": 0.0, \
+    "doc": "Cost per unit added to the supplier's bid cost for each request" \
+  }
+  double unit_cost_mod;
+
   #pragma cyclus var {'capacity': 'max_inv_size'}
   cyclus::toolkit::ResBuf<cyclus::Resource> inventory;
 };

@@ -1,9 +1,12 @@
 #include "mock_sim.h"
 
+#include <iomanip>
+#include <limits>
+#include <sstream>
+
 #include "cyclus.h"
 #include "sim_init.h"
 #include "pyhooks.h"
-#include <sstream>
 
 namespace cyclus {
 
@@ -38,13 +41,15 @@ void InitAgent(Agent* a, std::stringstream& config, Recorder* rec,
 int MockAgent::nextid_ = 0;
 
 MockAgent::MockAgent(Context* ctx, Recorder* rec, SqliteBack* b, bool is_source)
-    : ctx_(ctx),
-      rec_(rec),
-      back_(b),
-      source_(is_source),
+    : source_(is_source),
       cap_(cyclus::CY_LARGE_DOUBLE),
+      unit_cost_(kDefaultUnitCost),
+      unit_cost_mod_(kDefaultUnitCostMod),
+      start_(0),
       lifetime_(-1),
-      start_(0) {
+      ctx_(ctx),
+      rec_(rec),
+      back_(b) {
   std::stringstream ss;
   if (is_source) {
     ss << "source";
@@ -67,6 +72,14 @@ MockAgent MockAgent::capacity(double cap) {
   cap_ = cap;
   return *this;
 }
+MockAgent MockAgent::unit_cost(double cost) {
+  unit_cost_ = cost;
+  return *this;
+}
+MockAgent MockAgent::unit_cost_mod(double modifier) {
+  unit_cost_mod_ = modifier;
+  return *this;
+}
 MockAgent MockAgent::start(int t) {
   start_ = t;
   return *this;
@@ -86,14 +99,17 @@ std::string MockAgent::Finalize() {
   xml << "<facility><name>" << proto_ << "</name><lifetime>" << lifetime_
       << "</lifetime><config><SrcSnkAgent>";
 
-  if (source_) {
-    xml << "<commod>" << commod_ << "</commod>";
-  } else {
-    xml << "<in_commods><val>" << commod_ << "</val></in_commods>";
-  }
   xml << "<capacity>" << cap_ << "</capacity>";
   if (recipe_ != "") {
     xml << "<recipe_name>" << recipe_ << "</recipe_name>";
+  }
+  xml << std::setprecision(std::numeric_limits<double>::max_digits10);
+  if (source_) {
+    xml << "<commod>" << commod_ << "</commod>"
+        << "<unit_cost>" << unit_cost_ << "</unit_cost>";
+  } else {
+    xml << "<in_commods><val>" << commod_ << "</val></in_commods>"
+        << "<unit_cost_mod>" << unit_cost_mod_ << "</unit_cost_mod>";
   }
   xml << "</SrcSnkAgent></config></facility>";
 

@@ -4,7 +4,8 @@ namespace cyclus {
 
 Sink::Sink(cyclus::Context* ctx)
     : cyclus::Facility(ctx),
-      capacity(100) {}
+      capacity(100),
+      unit_cost_mod(kDefaultUnitCostMod) {}
 
 std::string Sink::str() {
   // No info for now. Change later
@@ -34,7 +35,7 @@ Sink::GetMatlRequests() {
 
     std::vector<std::string>::const_iterator it;
     for (it = in_commods.begin(); it != in_commods.end(); ++it) {
-      port->AddRequest(mat, this, *it);
+      port->AddRequest(mat, this, *it, unit_cost_mod);
     }
 
     ports.insert(port);
@@ -63,7 +64,7 @@ Sink::GetProductRequests() {
     for (it = in_commods.begin(); it != in_commods.end(); ++it) {
       std::string quality = "";  // not clear what this should be..
       Product::Ptr rsrc = Product::CreateUntracked(amt, quality);
-      port->AddRequest(rsrc, this, *it);
+      port->AddRequest(rsrc, this, *it, unit_cost_mod);
     }
 
     ports.insert(port);
