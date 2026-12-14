@@ -8,7 +8,8 @@ Source::Source(cyclus::Context* ctx)
     : cyclus::Facility(ctx),
       commod(""),
       recipe_name(""),
-      capacity(100) {}
+      capacity(100),
+      unit_cost(kDefaultUnitCost) {}
 
 std::string Source::str() {
   std::stringstream ss;
@@ -60,7 +61,7 @@ Source::GetMatlBids(
     for (it = requests.begin(); it != requests.end(); ++it) {
       Request<Material>* req = *it;
       Material::Ptr offer = GetOffer(req->target());
-      port->AddBid(req, offer, this);
+      port->AddBid(req, offer, this, false, unit_cost);
     }
 
     CapacityConstraint<Material> cc(capacity);

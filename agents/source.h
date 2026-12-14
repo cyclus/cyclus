@@ -121,6 +121,12 @@ class Source : public cyclus::Facility {
     "tooltip": "source capacity" \
   }
   double capacity;
+
+  #pragma cyclus var { \
+    "default": 1.0, \
+    "doc": "Cost per unit of material offered by the source" \
+  }
+  double unit_cost;
 };
 
 }  // namespace cyclus
