@@ -29,7 +29,8 @@ class XMLFileLoaderTests : public ::testing::Test {
   std::string ControlSequence();
   std::string ControlSequenceWithDecay();
   std::string ControlSequenceWithSolver();
-  std::string ControlSequenceWithEps();
+  std::string ControlSequenceWithEps(const std::string& source_config =
+      "<commod>commod</commod><capacity>1</capacity>");
   std::string RecipeSequence();
   std::string ModuleSequence();
   std::string ControlSchema();

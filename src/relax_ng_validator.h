@@ -59,6 +59,9 @@ class RelaxNGValidator {
 
   /// the validated context
   xmlRelaxNGValidCtxt* valid_context_;
+
+ private:
+  Glib::ustring schema_text_;
 };
 
 }  // namespace cyclus
