@@ -40,6 +40,38 @@ following handy table!
 :note: Merges the argument (which like with var must evaluate to a dict) with the
        current class level annotations. Entries here overwrite previous entries.
 
+Numeric input ranges
+--------------------
+
+Use ``range`` in a ``#pragma cyclus var`` to constrain an explicitly supplied
+``int``, ``float``, or ``double``. For example::
+
+    #pragma cyclus var {"range": [0.0, 1.0]}
+    double efficiency;
+
+Both endpoints are inclusive. This declaration accepts 0 and 1 and rejects
+1.01. Equal endpoints allow a single value. The bounds must be finite numbers
+in ascending order or equal. The check applies independently of ``uitype``.
+Omit ``range`` to leave the field unrestricted by the generated reader.
+
+For a vector, list, or set, use ``[None, entry_range]``. For a pair or map,
+provide one range per type argument after the leading ``None``. These forms
+nest. For example, the following declaration constrains every map value and
+allows any string key::
+
+    #pragma cyclus var {"range": [None, None, [0.0, 1.0]]}
+    std::map<std::string, double> efficiencies;
+
+The leading ``None`` denotes the container itself. Each subsequent ``None``
+leaves that entry unconstrained. At least one numeric entry must have bounds.
+
+When input omits a field, its declared default may fall outside the range.
+Supplying that same value explicitly triggers the range check. The generated
+reader raises ``cyclus::ValidationError`` with the XML path, supplied value,
+and allowed interval. A handwritten schema may reject the input earlier.
+cycpp reports malformed ranges and rejects ranges on internal fields and
+fields with a custom ``infiletodb.read`` during preprocessing.
+
 cycpp is implemented entirely in this file and with tools from the Python standard
 library. It requires Python 2.7+ or Python 3.3+ to run.
 """

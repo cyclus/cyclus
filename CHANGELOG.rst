@@ -47,6 +47,7 @@ Since last release
 * Introduced a definition of "stocked" for a resource buffer, which is a threshold quantity that can be set by the user (#)
 
 **Changed:**
+* Cyclus now enforces the inclusive ``range`` in ``#pragma cyclus var`` for explicitly supplied numeric values and container entries.
 * Replaced the deprecated ``pkg-config`` with ``pkgconf`` in the Pixi workspace, and listed the minimum version of Python as 3.10.x in ``DEPENDENCIES.rst`` (#2011)
 * Updated the GitHub Actions of the workflows to their latest versions (#2009)
 * Set the maximum CMake policy version of Cyclus to 4.4 with the ``cyclus_cmake_policy_max`` macro, so that CMake uses the NEW behavior of the policies up to 4.4, and removed the version guard of policy CMP0135 (#1998)

@@ -50,10 +50,8 @@ std::string FacetDetails(xmlNodePtr node, const Glib::ustring& schema) {
   std::string details;
   for (auto facet : facets) {
     auto param = static_cast<const xmlpp::Element*>(facet);
-    if (auto text = param->get_child_text()) {
-      details += " " + param->get_attribute_value("name") + "=" +
-                 text->get_content();
-    }
+    details += " " + param->get_attribute_value("name") + "=" +
+               XmlString(xmlNodeGetContent(param->cobj()));
   }
   return details;
 }
