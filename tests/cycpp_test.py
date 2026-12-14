@@ -886,6 +886,32 @@ def test_escape_xml():
 
     assert s == got
 
+def test_infiletodb_optional_range():
+    machine = MockCodeGenMachine()
+    machine.context['MyFactory']['vars']['x'] = {
+        'type': 'int', 'alias': 'count', 'range': [1, 4], 'default': -1}
+    reader = InfileToDbFilter(machine)
+    reader.given_classname = 'MyFactory'
+    supplied, omitted = reader.impl().split('} else {')
+    assert 'if (sub->NMatches("count") > 0)' in supplied
+    assert 'x_val >= 1.0 && x_val <= 4.0' in supplied
+    assert 'sub->ThrowRangeError("count", 0, "[1, 4]")' in supplied
+    assert 'ThrowRangeError' not in omitted
+    assert 'int x_tmp = -1;' in omitted
+
+
+def test_infiletodb_nested_ranges():
+    reader = InfileToDbFilter(MockCodeGenMachine())
+    cpptype = ('std::vector', ('std::map', 'int', ('std::pair', 'double', 'int')))
+    aliases = ['groups', [['group', 'row'], 'id', ['limits', 'low', 'high']]]
+    bounds = [None, [None, [1, 10], [None, None, [0, 20]]]]
+    code = reader.read_member('groups', aliases, cpptype, bounds=bounds)
+    assert 'NMatches("group")' in code
+    assert 'sub->ThrowRangeError("row/id", i2, "[1, 10]")' in code
+    assert 'sub->ThrowRangeError("high", 0, "[0, 20]")' in code
+    assert code.count('ThrowRangeError') == 2
+
+
 def test_infiletodb_read_member1():
     m = MockCodeGenMachine()
     m.context = {"MyFactory": OrderedDict([('vars', OrderedDict([

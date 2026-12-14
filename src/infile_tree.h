@@ -47,6 +47,10 @@ class InfileTree {
   /// @param index the index of the queried element
   virtual std::string GetString(std::string query, int index = 0);
 
+  /// Report an out-of-range input using its full XML path and supplied text.
+  void ThrowRangeError(const std::string& query, int index,
+                       const std::string& interval);
+
   /// populates a child infile based on a query and index
   /// @param query the query
   /// @param index the index of the queried element

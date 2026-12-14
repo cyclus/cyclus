@@ -96,6 +96,15 @@ std::string InfileTree::GetString(std::string query, int index) {
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+void InfileTree::ThrowRangeError(const std::string& query, int index,
+                                 const std::string& interval) {
+  std::string value = GetString(query, index);
+  boost::trim(value);
+  std::string path = current_node_->find(query).at(index)->get_path();
+  throw ValidationError(path + ": supplied value " + value +
+                        " is outside the inclusive range " + interval);
+}
+
 std::string InfileTree::GetElementName(int index) {
   using xmlpp::Node;
 
