@@ -40,10 +40,43 @@ following handy table!
 :note: Merges the argument (which like with var must evaluate to a dict) with the
        current class level annotations. Entries here overwrite previous entries.
 
+Numeric input ranges
+--------------------
+
+Use ``range`` in a ``#pragma cyclus var`` to constrain an explicitly supplied
+``int``, ``float``, or ``double``. For example::
+
+    #pragma cyclus var {"range": [0.0, 1.0]}
+    double efficiency;
+
+Both endpoints are inclusive. This declaration accepts 0 and 1 and rejects
+1.01. Equal endpoints allow a single value. The bounds must be finite numbers
+in ascending order or equal. The check applies independently of ``uitype``.
+Omit ``range`` to leave the field unrestricted by the generated reader.
+
+For a vector, list, or set, use ``[None, entry_range]``. For a pair or map,
+provide one range per type argument after the leading ``None``. These forms
+nest. For example, the following declaration constrains every map value and
+allows any string key::
+
+    #pragma cyclus var {"range": [None, None, [0.0, 1.0]]}
+    std::map<std::string, double> efficiencies;
+
+The leading ``None`` denotes the container itself. Each subsequent ``None``
+leaves that entry unconstrained. At least one numeric entry must have bounds.
+
+When input omits a field, its declared default may fall outside the range.
+Supplying that same value explicitly triggers the range check. The generated
+reader raises ``cyclus::ValidationError`` with the XML path, supplied value,
+and allowed interval. A handwritten schema may reject the input earlier.
+cycpp reports malformed ranges and rejects ranges on internal fields and
+fields with a custom ``infiletodb.read`` during preprocessing.
+
 cycpp is implemented entirely in this file and with tools from the Python standard
 library. It requires Python 2.7+ or Python 3.3+ to run.
 """
 from __future__ import print_function, unicode_literals
+import math
 import os
 import re
 import sys
@@ -97,6 +130,8 @@ CYCNS = 'cyclus'
 
 PRIMITIVES = {'bool', 'int', 'float', 'double', 'std::string', 'cyclus::Blob',
               'boost::uuids::uuid', }
+
+RANGE_BOUND_COUNT = 2  # inclusive lower and upper bounds
 
 BUFFERS = {'{0}::toolkit::ResBuf'.format(CYCNS),
            ('{0}::toolkit::ResBuf'.format(CYCNS), CYCNS + '::Resource'),
@@ -516,6 +551,13 @@ class VarDeclarationFilter(Filter):
         state.ensure_class_context(classname)
         annotations['type'] = state.canonize_type(vtype, vname,
                                                   statement=statement)
+        if 'range' in annotations:
+            field = '{}::{}'.format(classname, vname)
+            if (annotations.get('internal') or
+                    'read' in annotations.get('infiletodb', {})):
+                raise ValueError("{}: range requires a generated input reader"
+                                 .format(field))
+            self.validate_range(annotations['type'], annotations['range'], field)
         annotations['index'] = len(state.context[classname]['vars'])
         annotations['shape'] = state.canonize_shape(annotations)
         state.context[classname]['vars'][vname] = annotations
@@ -556,6 +598,36 @@ class VarDeclarationFilter(Filter):
         else:
             rtn = None
         return rtn
+
+    def validate_range(self, cpptype, bounds, field):
+        """Check inclusive numeric bounds or a container's type-shaped range tree."""
+        if cpptype in ('int', 'float', 'double'):
+            if (not isinstance(bounds, (list, tuple)) or
+                    len(bounds) != RANGE_BOUND_COUNT):
+                raise ValueError("{}: range must be [lower, upper]".format(field))
+            lower, upper = bounds
+            for bound in bounds:
+                if (isinstance(bound, bool) or not isinstance(bound, (int, float))
+                        or (isinstance(bound, float) and not math.isfinite(bound))):
+                    raise ValueError("{}: range bound {!r} must be a finite number"
+                                     .format(field, bound))
+            if lower > upper:
+                raise ValueError("{}: range lower bound {} exceeds upper bound {}"
+                                 .format(field, lower, upper))
+            return
+
+        if isinstance(cpptype, STRING_TYPES) or cpptype[0] in BUFFERS:
+            raise ValueError("{}: range is unsupported for {}".format(field, cpptype))
+
+        # The first slot describes the container. Only its entries have bounds.
+        if (not isinstance(bounds, (list, tuple)) or len(bounds) != len(cpptype)
+                or bounds[0] is not None or all(child is None for child in bounds[1:])):
+            raise ValueError("{}: range for {} needs a leading None and a slot for "
+                             "each type argument, with at least one bounded entry"
+                             .format(field, cpptype[0]))
+        for entry_type, entry_range in zip(cpptype[1:], bounds[1:]):
+            if entry_range is not None:
+                self.validate_range(entry_type, entry_range, field)
 
     def _canonize_ann(self, defaults, t, name, ann=None):
         """Computes the nested default annotation structure for a C++ type for with the
@@ -1382,7 +1454,7 @@ class InfileToDbFilter(CodeGeneratorFilter):
         return template.format(**kw)
 
     def read_member(self, member, alias, t, uitype=None, ind='  ', idx=None,
-                    path=''):
+                    path='', bounds=None):
         uitype = prepare_type(t, uitype)
         alias = prepare_type(t, alias)
 
@@ -1392,29 +1464,63 @@ class InfileToDbFilter(CodeGeneratorFilter):
         reader = self.readers.get(tt, None)
         s += ind + '{\n'
         ind += '  '
-        s += reader(mname, alias, t, uitype, ind=ind, idx=idx, path=path)
+        s += reader(mname, alias, t, uitype, ind=ind, idx=idx, path=path, bounds=bounds)
         s += ind + '{0} = {1};\n'.format(member, mname)
         ind = ind[:-2]
         s += ind + '}\n'
         return s
 
+    @staticmethod
+    def _bound_condition(member, bound, lower_bound):
+        # Emit floating literals: Python integer bounds can exceed C++ literal types.
+        limit = sys.float_info.max
+        literal = float(min(max(bound, -limit), limit))
+        # An integer between representable doubles may round outside the interval.
+        if lower_bound:
+            operator = '>' if literal < bound else '>='
+        else:
+            operator = '<' if literal > bound else '<='
+        return '{} {} {}'.format(member, operator, repr(literal))
+
     def read_primitive(self, member, alias, t, uitype=None, ind='  ', idx=None,
-                       path=''):
+                       path='', bounds=None):
         query = self._query('sub', alias, t, uitype, idx=idx, path=path)
-        s = ind + '{t} {member} = {query};\n'.format(t=t, member=member, query=query)
+        read = ind + '{} {} = {};\n'.format(t, member, query)
+        if bounds is None:
+            return read
+
+        lower, upper = bounds
+        value = member
+        s = read
+        if t == 'float':
+            # Check the supplied number before rounding to single precision.
+            value = member + '_supplied'
+            wide_query = self._query('sub', alias, 'double', uitype, idx, path)
+            s = ind + 'double {} = {};\n'.format(value, wide_query)
+        above_lower = self._bound_condition(value, lower, lower_bound=True)
+        below_upper = self._bound_condition(value, upper, lower_bound=False)
+        s += ind + 'if (!({} && {})) {{\n'.format(above_lower, below_upper)
+        s += ind + '  sub->ThrowRangeError("{}", {}, "[{}, {}]");\n'.format(
+            path + alias, idx or '0', lower, upper)
+        s += ind + '}\n'
+        if t == 'float':
+            s += read
         return s
 
+    @staticmethod
+    def _element_name(alias):
+        while not isinstance(alias, STRING_TYPES):
+            alias = alias[0]
+        return alias
+
     def read_vector(self, member, alias, t, uitype=None, ind='  ', idx=None,
-                    path=''):
+                    path='', bounds=None):
+        bounds = prepare_type(t, bounds)
         uitype = prepare_type(t, uitype)
         alias = prepare_type(t, alias)
         if alias[1] is None:
-            val = 'val'
-            alias[1] = val
-        elif isinstance(alias[1], STRING_TYPES):
-            val = alias[1]
-        else:
-            val = alias[1][0]
+            alias[1] = 'val'
+        val = self._element_name(alias[1])
 
         # the extra assignment (bub, sub) is because we want the initial sub
         # rhs to be from outer scope - otherwise the newly defined sub will be
@@ -1433,23 +1539,20 @@ class InfileToDbFilter(CodeGeneratorFilter):
                 lev=lev) + ' {\n'
             s += self.read_member(
                 'elem', alias[1], t[1], uitype[1],
-                ind+'  ', idx='i{lev}'.format(lev=lev))
+                ind+'  ', idx='i{lev}'.format(lev=lev), bounds=bounds[1])
             s += ind + '  {0}[{idx}] = elem;\n'.format(
                 member, idx='i{lev}'.format(lev=lev))
             s += ind + '}\n'
         return s
 
     def read_set(self, member, alias, t, uitype=None, ind="  ", idx=None,
-                 path=''):
+                 path='', bounds=None):
+        bounds = prepare_type(t, bounds)
         uitype = prepare_type(t, uitype)
         alias = prepare_type(t, alias)
         if alias[1] is None:
-            val = 'val'
-            alias[1] = val
-        elif isinstance(alias[1], STRING_TYPES):
-            val = alias[1]
-        else:
-            val = alias[1][0]
+            alias[1] = 'val'
+        val = self._element_name(alias[1])
         # the extra assignment (bub, sub) is because we want the initial sub
         # rhs to be from outer scope - otherwise the newly defined sub will be
         # in scope causing segfaults
@@ -1466,22 +1569,19 @@ class InfileToDbFilter(CodeGeneratorFilter):
                 lev=self._idx_lev) + ' {\n'
             s += self.read_member(
                 'elem', alias[1], t[1], uitype[1],
-                ind+'  ', idx='i{lev}'.format(lev=self._idx_lev))
+                ind+'  ', idx='i{lev}'.format(lev=self._idx_lev), bounds=bounds[1])
             s += ind + '  {0}.insert(elem);\n'.format(member)
             s += ind + '}\n'
         return s
 
     def read_list(self, member, alias, t, uitype=None, ind="  ", idx=None,
-                  path=''):
+                  path='', bounds=None):
+        bounds = prepare_type(t, bounds)
         uitype = prepare_type(t, uitype)
         alias = prepare_type(t, alias)
         if alias[1] is None:
-            val = 'val'
-            alias[1] = val
-        elif isinstance(alias[1], STRING_TYPES):
-            val = alias[1]
-        else:
-            val = alias[1][0]
+            alias[1] = 'val'
+        val = self._element_name(alias[1])
         # the extra assignment (bub, sub) is because we want the initial sub
         # rhs to be from outer scope - otherwise the newly defined sub will be
         # in scope causing segfaults
@@ -1498,13 +1598,14 @@ class InfileToDbFilter(CodeGeneratorFilter):
                 lev=lev) + ' {\n'
             s += self.read_member(
                 'elem', alias[1], t[1], uitype[1],
-                ind+'  ', idx='i{lev}'.format(lev=lev))
+                ind+'  ', idx='i{lev}'.format(lev=lev), bounds=bounds[1])
             s += ind + '  {0}.push_back(elem);\n'.format(member)
             s += ind + '}\n'
         return s
 
     def read_pair(self, member, alias, t, uitype=None, ind="  ", idx=None,
-                  path=''):
+                  path='', bounds=None):
+        bounds = prepare_type(t, bounds)
         uitype = prepare_type(t, uitype)
         alias = prepare_type(t, alias)
         if alias[1] is None:
@@ -1520,13 +1621,16 @@ class InfileToDbFilter(CodeGeneratorFilter):
         s = '{ind}{0}::InfileTree* bub = sub->SubTree("{path}{1}", {2});\n'
         s = s.format(CYCNS, alias[0], tree_idx, path=path, ind=ind)
         s += ind + '{0}::InfileTree* sub = bub;\n'.format(CYCNS)
-        s += self.read_member(first, alias[1], t[1], uitype[1], ind+'  ', idx='0')
-        s += self.read_member(second, alias[2], t[2], uitype[2], ind+'  ', idx='0')
+        s += self.read_member(first, alias[1], t[1], uitype[1], ind+'  ', idx='0',
+                              bounds=bounds[1])
+        s += self.read_member(second, alias[2], t[2], uitype[2], ind+'  ', idx='0',
+                              bounds=bounds[2])
         s += ind + '{0} {1}({2}, {3});\n'.format(type_to_str(t), member, first, second)
         return s
 
     def read_map(self, member, alias, t, uitype=None, ind="  ", idx=None,
-                 path=''):
+                 path='', bounds=None):
+        bounds = prepare_type(t, bounds)
         uitype = prepare_type(t, uitype)
         alias = prepare_type(t, alias)
         #import pdb; pdb.set_trace()
@@ -1556,10 +1660,10 @@ class InfileToDbFilter(CodeGeneratorFilter):
                 lev=lev) + ' {\n'
             s += self.read_member('key', alias[1], t[1], uitype[1],
                                   ind+'  ', idx='i{lev}'.format(lev=lev),
-                                  path=itempath)
+                                  path=itempath, bounds=bounds[1])
             s += self.read_member('val', alias[2], t[2], uitype[2],
                                   ind+'  ', idx='i{lev}'.format(lev=lev),
-                                  path=itempath)
+                                  path=itempath, bounds=bounds[2])
             s += ind + '  {0}[key] = val;\n'.format(member)
             s += ind + '}\n'
         return s
@@ -1613,15 +1717,14 @@ class InfileToDbFilter(CodeGeneratorFilter):
 
                 # generate condition to choose default vs given val if default exists
                 if d is not None:
-                    name = labels
-                    while not isinstance(name, STRING_TYPES):
-                        name = name[0]
+                    name = self._element_name(labels)
                     impl += ind + 'if (sub->NMatches("{0}") > 0) {{\n'.format(name)
                     ind += '  '
 
                 mname = member + '_val'
                 impl += ind + '{\n'
-                impl += reader(mname, labels, t, uitype, ind+'  ')
+                impl += reader(mname, labels, t, uitype, ind+'  ',
+                               bounds=info.get('range'))
                 impl += ind + '  {0} = {1};\n'.format(member, mname)
                 impl += ind + '}\n'
 

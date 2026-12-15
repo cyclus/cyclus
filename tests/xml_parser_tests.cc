@@ -79,6 +79,28 @@ TEST_F(XMLParserTests, WithError) {
   EXPECT_THROW(parser.Validate(schema), cyclus::ValidationError);
 }
 
+TEST_F(XMLParserTests, AmbiguousRangeDiagnostic) {
+  // Both branches declare the same path. Reporting either bound alone
+  // would give the user an incorrect description of the accepted values.
+  std::stringstream schema(R"(
+    <element xmlns="http://relaxng.org/ns/structure/1.0"
+             datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes" name="config">
+      <choice>
+        <element name="value"><data type="int"><param name="maxInclusive">0</param></data></element>
+        <element name="value"><data type="int"><param name="minInclusive">5</param></data></element>
+      </choice>
+    </element>)");
+  cyclus::XMLParser parser;
+  parser.Init("<config><value>2</value></config>");
+  try {
+    parser.Validate(schema);
+    FAIL() << "Both schema alternatives exclude 2";
+  } catch (const cyclus::ValidationError& error) {
+    EXPECT_NE(std::string::npos, error.msg().find("/config/value")) << error.what();
+    EXPECT_EQ(std::string::npos, error.msg().find("schema requires")) << error.what();
+  }
+}
+
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 TEST_F(XMLParserTests, XInclude) {
   using std::ostream;

@@ -9,6 +9,7 @@
 #include "dynamic_module.h"
 #include "env.h"
 #include "error.h"
+#include "mock_sim.h"
 #include "sqlite_back.h"
 
 using namespace std;
@@ -102,7 +103,7 @@ std::string XMLFileLoaderTests::ControlSequenceWithSolver() {
           "</simulation>";
 }
 
-std::string XMLFileLoaderTests::ControlSequenceWithEps() {
+std::string XMLFileLoaderTests::ControlSequenceWithEps(const std::string& source_config) {
   return
           "<simulation>"
           "  <control>"
@@ -123,8 +124,7 @@ std::string XMLFileLoaderTests::ControlSequenceWithEps() {
           "    <lifetime>1</lifetime>"
           "    <config>"
           "      <Source>"
-          "        <commod>commod</commod>"
-          "        <capacity>1</capacity>"
+          + source_config +
           "      </Source>"
           "    </config>"
           "  </facility>"
@@ -292,6 +292,44 @@ TEST_F(XMLFileLoaderTests, DecayEpsDefault) {
   rec_.Flush();
   EXPECT_DOUBLE_EQ(1e-4,
       b_->Query("DecayThreshold", NULL).GetVal<double>("Epsilon"));
+}
+
+TEST_F(XMLFileLoaderTests, SourceRangeInLoaderAndMockSim) {
+  const std::string config = "<commod>commod</commod><capacity>-1</capacity>";
+  std::ostringstream expected;
+  expected << "/Source/capacity: supplied value -1 is outside the inclusive range [0.0, "
+           << cyclus::CY_LARGE_DOUBLE << "]";
+  auto expect_range_error = [&](auto load) {
+    try {
+      load();
+      FAIL() << "Source accepted negative capacity";
+    } catch (const cyclus::ValidationError& error) {
+      EXPECT_NE(std::string::npos, error.msg().find(expected.str())) << error.what();
+    }
+  };
+  expect_range_error([&] {
+    XMLFileLoader loader(&rec_, b_, schema_path, ControlSequenceWithEps(config), "xml");
+    loader.LoadSim();
+  });
+  expect_range_error([&] {
+    const int duration = 1;
+    cyclus::MockSim sim(cyclus::AgentSpec(":agents:Source"), config, duration);
+  });
+}
+
+TEST_F(XMLFileLoaderTests, HandwrittenRangeDiagnostic) {
+  std::string input = ControlSequenceWithEps();
+  input.insert(input.find("</control>"), "<decay_eps>2</decay_eps>");
+  XMLFileLoader loader(&rec_, b_, schema_path, input, "xml");
+  try {
+    loader.LoadSim();
+    FAIL() << "Schema accepted decay_eps above its upper bound";
+  } catch (const cyclus::ValidationError& error) {
+    for (auto detail : {"/simulation/control/decay_eps", "supplied value '2'",
+                        "minInclusive=0", "maxExclusive=1"}) {
+      EXPECT_NE(std::string::npos, error.msg().find(detail)) << error.what();
+    }
+  }
 }
 
 TEST_F(XMLFileLoaderTests, DecayEpsCustom) {

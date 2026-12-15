@@ -121,18 +121,12 @@ MockSim::MockSim(int duration) : ctx_(&ti_, &rec_), back_(NULL), agent(NULL) {
 }
 
 MockSim::MockSim(AgentSpec spec, std::string config, int duration)
-    : ctx_(&ti_, &rec_), back_(NULL), agent(NULL) {
-  Env::SetNucDataPath();
-  warn_limit = 0;
-  back_ = new SqliteBack(":memory:");
-  rec_.RegisterBackend(back_);
-  ctx_.InitSim(SimInfo(duration));
-
+    : MockSim(duration) {
   Agent* a = DynamicModule::Make(&ctx_, spec);
 
   std::stringstream xml;
-  xml << "<facility><name>agent_being_tested</name><config><foo>" << config
-      << "</foo></config></facility>";
+  xml << "<facility><name>agent_being_tested</name><config><" << spec.agent()
+      << ">" << config << "</" << spec.agent() << "></config></facility>";
   InitAgent(a, xml, &rec_, back_);
 
   ctx_.AddPrototype(a->prototype(), a);
@@ -140,19 +134,13 @@ MockSim::MockSim(AgentSpec spec, std::string config, int duration)
 }
 
 MockSim::MockSim(AgentSpec spec, std::string config, int duration, int lifetime)
-    : ctx_(&ti_, &rec_), back_(NULL), agent(NULL) {
-  Env::SetNucDataPath();
-  warn_limit = 0;
-  back_ = new SqliteBack(":memory:");
-  rec_.RegisterBackend(back_);
-  ctx_.InitSim(SimInfo(duration));
-
+    : MockSim(duration) {
   Agent* a = DynamicModule::Make(&ctx_, spec);
 
   std::stringstream xml;
   xml << "<facility>" << "<lifetime>" << lifetime << "</lifetime>"
-      << "<name>agent_being_tested</name>" << "<config><foo>" << config
-      << "</foo></config>" << "</facility>";
+      << "<name>agent_being_tested</name><config><" << spec.agent()
+      << ">" << config << "</" << spec.agent() << "></config></facility>";
   InitAgent(a, xml, &rec_, back_);
 
   ctx_.AddPrototype(a->prototype(), a);
