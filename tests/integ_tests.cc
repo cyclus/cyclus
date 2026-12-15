@@ -134,14 +134,15 @@ TEST_P(IntegTestsFixture, CustomSeed) {
 }
 
 TEST_P(IntegTestsFixture, RecipeCheck) {
-  {
-    SqliteBack back(":memory:");
-    // no_recipe.xml is identical to predator.xml minus the recipe block
-    try {
-      RunSim("no_recipe.xml", &back);
-    } catch (std::exception& ex) {
-      EXPECT_STREQ("Document failed schema validation", ex.what());
-    }
+  SqliteBack back(":memory:");
+  // no_recipe.xml is identical to predator.xml minus the recipe block
+  try {
+    RunSim("no_recipe.xml", &back);
+    FAIL() << "Expected schema validation to reject a missing recipe";
+  } catch (const cyclus::ValidationError& ex) {
+    EXPECT_NE(std::string::npos,
+              ex.msg().find("Document failed schema validation"))
+        << ex.what();
   }
 }
 
